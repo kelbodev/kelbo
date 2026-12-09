@@ -123,10 +123,20 @@ function writeExclusive(dirAbs, name, content) {
   return final;
 }
 
-// Contenuto del file di migration: intestazione e istruzioni separate da ";"
-function migrationContent(name, { connection, database, date = new Date() }, statements) {
-  const header = [`-- ${name}`, `-- Kelbo · ${connection} · ${database} · ${date.toISOString()}`, ''];
-  return header.join('\n') + '\n' + statements.map(s => `${s};`).join('\n\n') + '\n';
+// Istruzione senza il nome del database davanti alle tabelle: `shop`.`users` → `users`.
+// qualifier è il nome del database già quotato come lo scrive il motore; le stringhe SQL ('…')
+// restano com'erano
+function unqualify(statement, qualifier) {
+  if (!qualifier) return statement;
+  return String(statement).split(/('(?:[^']|'')*')/).map((part, i) => (i % 2 ? part : part.split(`${qualifier}.`).join(''))).join('');
 }
 
-Object.assign(module.exports, { writeAtomic, writeExclusive, migrationContent });
+// Contenuto del file di migration: intestazione e istruzioni separate da ";". Niente nome del
+// database (né nell'intestazione né davanti alle tabelle): la migration vale per ogni database
+// in cui la si esegue (sviluppo, staging, produzione)
+function migrationContent(name, { connection, qualifier = null, date = new Date() }, statements) {
+  const header = [`-- ${name}`, `-- Kelbo · ${connection} · ${date.toISOString()}`, ''];
+  return header.join('\n') + '\n' + statements.map(s => `${unqualify(s, qualifier)};`).join('\n\n') + '\n';
+}
+
+Object.assign(module.exports, { writeAtomic, writeExclusive, migrationContent, unqualify });

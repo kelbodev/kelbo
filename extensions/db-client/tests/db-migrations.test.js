@@ -50,8 +50,17 @@ test('scrittura: mai sovrascrivere, contenuto con intestazione', () => {
   assert.throws(() => mig.writeExclusive(dir, '001_a_create.sql', 'due'), /file_exists/);
   assert.equal(fs.readFileSync(path.join(dir, '001_a_create.sql'), 'utf8'), 'uno');
   assert.deepEqual(fs.readdirSync(dir), ['001_a_create.sql'], 'nessun file temporaneo rimasto');
-  const content = mig.migrationContent('002_a_alter.sql', { connection: 'Locale', database: 'app', date: new Date('2026-01-02T03:04:05Z') }, ['ALTER TABLE a ADD b INT', 'CREATE INDEX i ON a (b)']);
-  assert.equal(content, '-- 002_a_alter.sql\n-- Kelbo · Locale · app · 2026-01-02T03:04:05.000Z\n\nALTER TABLE a ADD b INT;\n\nCREATE INDEX i ON a (b);\n');
+  const content = mig.migrationContent('002_a_alter.sql', { connection: 'Locale', qualifier: '`app`', date: new Date('2026-01-02T03:04:05Z') },
+    ['ALTER TABLE `app`.`a` ADD b INT', 'CREATE INDEX i ON `app`.`a` (b)']);
+  assert.equal(content, '-- 002_a_alter.sql\n-- Kelbo · Locale · 2026-01-02T03:04:05.000Z\n\nALTER TABLE `a` ADD b INT;\n\nCREATE INDEX i ON `a` (b);\n');
+  // nome del database tolto davanti alle tabelle (anche nei riferimenti e nei rename), non nelle stringhe;
+  // con le virgolette di PostgreSQL/Oracle e le quadre di SQL Server
+  assert.equal(mig.unqualify("ALTER TABLE `app`.`o` ADD CONSTRAINT f FOREIGN KEY (c) REFERENCES `app`.`c` (id), COMMENT = 'da `app`.`o` a ''x'''", '`app`'),
+    "ALTER TABLE `o` ADD CONSTRAINT f FOREIGN KEY (c) REFERENCES `c` (id), COMMENT = 'da `app`.`o` a ''x'''");
+  assert.equal(mig.unqualify('RENAME TABLE `app`.`a` TO `app`.`b`', '`app`'), 'RENAME TABLE `a` TO `b`');
+  assert.equal(mig.unqualify('ALTER TABLE "public"."t" ADD "x" int', '"public"'), 'ALTER TABLE "t" ADD "x" int');
+  assert.equal(mig.unqualify('ALTER TABLE [dbo].[t] ADD [x] int', '[dbo]'), 'ALTER TABLE [t] ADD [x] int');
+  assert.equal(mig.unqualify('ALTER TABLE `apps`.`t`', '`app`'), 'ALTER TABLE `apps`.`t`', 'solo il nome esatto');
 });
 
 let srv, repo, base;

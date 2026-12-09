@@ -1025,7 +1025,8 @@ module.exports = function createDbClient(ctx) {
             const n = numbering(folder.repo, folder.dir);
             return { n, name: migCall(() => mig.fileName(n.next, n.width, table, operation)) };
           };
-          const content = name => mig.migrationContent(name, { connection: conn.label, database: db }, statements);
+          // nel file le tabelle senza il nome del database davanti (sul DB invece qualificate)
+          const content = name => mig.migrationContent(name, { connection: conn.label, qualifier: engine.quoteId(db) }, statements);
 
           const token = confirmToken(conn, db, sql);
           const given = typeof confirm === 'string' ? Buffer.from(confirm) : Buffer.alloc(0);
@@ -1060,7 +1061,7 @@ module.exports = function createDbClient(ctx) {
               // repository coerente con il DB: niente file se non è cambiato nulla,
               // altrimenti solo le istruzioni eseguite davvero
               if (abs && !executed.length) fs.rmSync(abs, { force: true });
-              else if (abs) mig.writeAtomic(abs, mig.migrationContent(file, { connection: conn.label, database: db }, executed));
+              else if (abs) mig.writeAtomic(abs, mig.migrationContent(file, { connection: conn.label, qualifier: engine.quoteId(db) }, executed));
               return sendFailure(res, e, 400, { executed, failed: statement, file: executed.length ? file : null }, engine);
             }
           }

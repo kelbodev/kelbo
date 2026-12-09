@@ -6,6 +6,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [2.46.1] - 2026-12-09
+
+### Changed
+- Database: migration files no longer contain the name of the database, neither in the header nor before the table names (`` CREATE TABLE `orders` `` instead of `` CREATE TABLE `shop`.`orders` ``), so the same migration runs on the development, staging and production databases whatever their names. The statements run from Kelbo are still qualified, so they reach the database chosen in the dialog.
+
 ## [2.46.0] - 2026-11-24
 
 ### Added

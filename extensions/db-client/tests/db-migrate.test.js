@@ -44,14 +44,18 @@ test('migration: file nel repository, DDL, errori e schema letto di nuovo', asyn
     let r = await migrate({ operations });
     assert.equal(r.status, 428);
     assert.equal(r.json.migration.file, '002_ordini_create.sql');
-    assert.match(r.json.migration.content, /^-- 002_ordini_create\.sql\n-- Kelbo · Locale · app · /);
-    assert.ok(r.json.migration.content.includes(r.json.statements[0] + ';'));
+    assert.match(r.json.migration.content, /^-- 002_ordini_create\.sql\n-- Kelbo · Locale · \d{4}-/);
+    // sul DB le istruzioni qualificate, nel file senza il nome del database
+    assert.match(r.json.statements[0], /^CREATE TABLE `app`\.`ordini`/);
+    assert.ok(r.json.migration.content.includes('CREATE TABLE `ordini`'));
+    assert.doesNotMatch(r.json.migration.content, /`app`/);
     assert.equal(fs.existsSync(path.join(dir, '002_ordini_create.sql')), false, 'niente file prima della conferma');
 
     r = await migrate({ operations, confirm: r.json.token });
     assert.equal(r.status, 200, r.text);
     assert.equal(r.json.file, '002_ordini_create.sql');
-    assert.ok(fs.readFileSync(path.join(dir, '002_ordini_create.sql'), 'utf8').includes('CREATE TABLE `app`.`ordini`'));
+    assert.ok(fs.readFileSync(path.join(dir, '002_ordini_create.sql'), 'utf8').includes('CREATE TABLE `ordini`'));
+    assert.doesNotMatch(fs.readFileSync(path.join(dir, '002_ordini_create.sql'), 'utf8'), /`app`/);
     assert.ok(!fs.existsSync(path.join(dir, '.devdock-schema.json')), 'nessuno snapshot');
     assert.equal((await api('GET', '/connections/c/migrations')).json.nextPrefix, '003');
 
