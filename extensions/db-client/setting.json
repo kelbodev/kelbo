@@ -1,7 +1,7 @@
 {
   "name": "Database",
   "code": "db-client",
-  "version": "1.1.4",
+  "version": "1.2.0",
   "kelbo": "^2.0",
   "description": {
     "it": "Client database: connessioni con password cifrate dalla master password, query, dati, designer e migration; i database sono motori offerti da estensioni (MySQL/MariaDB integrato)",
@@ -119,6 +119,26 @@
         "method": "GET",
         "path": "/connections/:id/databases/:db/tables/:table",
         "handler": "tableInfo"
+      },
+      {
+        "method": "GET",
+        "path": "/connections/:id/databases/:db/tables/:table/foreign-keys",
+        "handler": "foreignKeys"
+      },
+      {
+        "method": "POST",
+        "path": "/connections/:id/databases/:db/tables/:table/fk-options",
+        "handler": "fkOptions"
+      },
+      {
+        "method": "POST",
+        "path": "/connections/:id/databases/:db/tables/:table/fk-labels",
+        "handler": "fkLabels"
+      },
+      {
+        "method": "PUT",
+        "path": "/connections/:id/fk-display",
+        "handler": "setFkDisplay"
       },
       {
         "method": "POST",

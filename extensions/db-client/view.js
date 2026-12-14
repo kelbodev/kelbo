@@ -797,11 +797,183 @@ export default {
       g.selected = new Set(); // la selezione vale per la pagina mostrata
       const c = connections.find(x => x.id === g.connId);
       try {
+        const fks = g.fks ? null : fetchFks(c, g);
         g.data = await ctx.api.post(tableUrl(c, g.db, g.table) + '/rows',
           { page: g.page, pageSize: g.pageSize, search: g.search, filters: g.filters, sort: g.sort });
         g.loaded = { page: g.page, pageSize: g.pageSize, search: g.search, filters: [...g.filters], sort: g.sort };
+        if (fks) await fks;
+        await loadFkLabels(c, g);
         inTab(tab, () => { if (grid === g) renderGrid(); });
       } catch (e) { inTab(tab, () => { if (grid === g) renderError(e.message); }); }
+    }
+
+    // ---- chiavi esterne della griglia: descrizioni (valore + campi della tabella riferita) e
+    // scelta dei valori da un elenco; le due modalità sono ricordate dal browser
+    const FK_PREFS_KEY = 'kelbo.db.fk';
+    const fkPrefs = (() => {
+      try { return { show: true, pick: true, ...JSON.parse(localStorage.getItem(FK_PREFS_KEY) || '{}') }; } catch { return { show: true, pick: true }; }
+    })();
+    function setFkPref(name, on) {
+      fkPrefs[name] = !!on;
+      try { localStorage.setItem(FK_PREFS_KEY, JSON.stringify(fkPrefs)); } catch { /* solo per ora */ }
+    }
+    // Chiavi esterne della tabella (Map colonna → fk); una tabella senza o un motore che non le dà: vuota
+    async function fetchFks(c, g) {
+      try { g.fks = new Map((await ctx.api.get(tableUrl(c, g.db, g.table) + '/foreign-keys')).foreignKeys.map(f => [f.column, f])); }
+      catch { g.fks = new Map(); }
+    }
+    // Descrizioni dei valori della pagina (Map colonna → { valore: [campi] }), solo se mostrate
+    async function loadFkLabels(c, g) {
+      g.fkLabels = new Map();
+      if (!fkPrefs.show || !g.fks?.size || !g.data) return;
+      await Promise.all([...g.fks.values()].map(async fk => {
+        const ci = g.data.columns.findIndex(col => col.name === fk.column);
+        const values = [...new Set(g.data.rows.map(row => row[ci]).filter(v => v !== null && v !== undefined).map(String))];
+        if (ci === -1 || !values.length || !fk.display.length) return;
+        try { g.fkLabels.set(fk.column, (await ctx.api.post(tableUrl(c, g.db, g.table) + '/fk-labels', { column: fk.column, values })).labels); }
+        catch { /* senza descrizioni */ }
+      }));
+    }
+    async function refreshFks(g = grid) {
+      const c = connections.find(x => x.id === g.connId), tab = current;
+      await fetchFks(c, g);
+      await loadFkLabels(c, g);
+      inTab(tab, () => { if (grid === g) renderGrid(); });
+    }
+    const fkLabelText = labels => (labels || []).filter(x => x !== null && x !== '').join(' · ');
+    const fkLabelOf = (column, value) => (value === null || value === undefined ? '' : fkLabelText(grid?.fkLabels?.get(column)?.[String(value)]));
+    // Contenuto di una cella: il valore e, per una chiave esterna, le descrizioni
+    function cellHtml(col, v) {
+      if (v === null) return 'NULL';
+      const label = fkPrefs.show && grid?.fks?.has(col.name) ? fkLabelOf(col.name, v) : '';
+      return `${esc(v)}${label ? ` <span class="db-fk-label">· ${esc(label)}</span>` : ''}`;
+    }
+    // Una scelta dall'elenco porta con sé la descrizione: la cella la mostra subito
+    function rememberFkLabel(column, value, labels) {
+      if (!grid || value === null) return;
+      if (!grid.fkLabels) grid.fkLabels = new Map();
+      if (!grid.fkLabels.has(column)) grid.fkLabels.set(column, {});
+      grid.fkLabels.get(column)[String(value)] = labels;
+    }
+
+    // Elenco dei valori di una chiave esterna sotto un campo: ricerca mentre si scrive, frecce,
+    // Invio e clic. Attivo finché enabled() è vero (lo switch "scelta da elenco")
+    function fkPicker(input, { c, db, table, fk, enabled = () => true, onPick }) {
+      const drop = document.createElement('div');
+      drop.className = 'db-fk-drop';
+      let items = [], active = -1, timer = null, seq = 0, open = false;
+      const place = () => {
+        const r = input.getBoundingClientRect();
+        drop.style.left = `${Math.max(4, Math.min(r.left, innerWidth - 324))}px`;
+        drop.style.minWidth = `${Math.max(r.width, 260)}px`;
+        const below = innerHeight - r.bottom;
+        if (below < 240 && r.top > below) { drop.style.top = ''; drop.style.bottom = `${innerHeight - r.top + 2}px`; }
+        else { drop.style.bottom = ''; drop.style.top = `${r.bottom + 2}px`; }
+      };
+      const note = text => `<div class="db-fk-note">${esc(text)}</div>`;
+      const paint = res => {
+        drop.innerHTML = `<div class="db-fk-head">${esc([`${fk.refTable}.${fk.refColumn}`, ...(res?.display || fk.display)].join(' · '))}</div>`
+          + (items.length ? items.map((it, i) => `<div class="db-fk-opt${i === active ? ' active' : ''}" data-i="${i}"><b>${it.value === null ? 'NULL' : esc(it.value)}</b>${fkLabelText(it.labels) ? ` <span class="db-fk-label">${esc(fkLabelText(it.labels))}</span>` : ''}</div>`).join('')
+            : note(t('fk.none')))
+          + (res?.more ? note(t('fk.more', { count: items.length })) : '');
+        drop.querySelector('.db-fk-opt.active')?.scrollIntoView({ block: 'nearest' });
+      };
+      async function load(q) {
+        const my = ++seq;
+        try {
+          const res = await ctx.api.post(tableUrl(c, db, table) + '/fk-options', { column: fk.column, q });
+          if (my !== seq || !open) return;
+          items = res.rows;
+          active = items.findIndex(it => String(it.value) === input.value);
+          paint(res);
+        } catch (e) { if (my === seq && open) drop.innerHTML = note(e.message); }
+      }
+      const onScroll = e => { if (!drop.contains(e.target)) place(); };
+      function show() {
+        if (open || !enabled() || !input.isConnected) return;
+        open = true;
+        items = [];
+        drop.innerHTML = note(t('fk.loading'));
+        document.body.appendChild(drop);
+        place();
+        addEventListener('scroll', onScroll, true);
+        load('');
+      }
+      function hide() {
+        open = false;
+        seq++;
+        clearTimeout(timer);
+        drop.remove();
+        removeEventListener('scroll', onScroll, true);
+      }
+      function pick(i) {
+        const it = items[i];
+        if (!it) return;
+        input.value = it.value === null ? '' : String(it.value);
+        hide();
+        onPick?.(it.value, it.labels || []);
+      }
+      const consume = e => { e.preventDefault(); e.stopImmediatePropagation(); };
+      input.addEventListener('keydown', e => {
+        if (!enabled()) return;
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+          consume(e);
+          if (!open) { show(); return; }
+          if (!items.length) return;
+          active = e.key === 'ArrowDown' ? Math.min(items.length - 1, active + 1) : Math.max(0, active - 1);
+          drop.querySelectorAll('.db-fk-opt').forEach((el, i) => el.classList.toggle('active', i === active));
+          drop.querySelector('.db-fk-opt.active')?.scrollIntoView({ block: 'nearest' });
+        } else if (e.key === 'Enter' && open && active >= 0) { consume(e); pick(active); }
+        else if (e.key === 'Escape' && open) { consume(e); hide(); }
+        else if (e.key === 'Tab') hide();
+      });
+      input.addEventListener('input', () => {
+        if (!enabled()) return;
+        if (!open) show();
+        clearTimeout(timer);
+        timer = setTimeout(() => load(input.value), 250);
+      });
+      input.addEventListener('focus', show);
+      input.addEventListener('click', show);
+      input.addEventListener('blur', hide);
+      drop.addEventListener('mousedown', e => e.preventDefault()); // il campo resta attivo
+      drop.addEventListener('click', e => { const el = e.target.closest('.db-fk-opt'); if (el) pick(Number(el.dataset.i)); });
+      return { show, hide };
+    }
+    // Campi della nuova riga (in fondo alla griglia): l'elenco si aggancia al primo focus
+    const newRowPickers = new WeakSet();
+    function newRowPicker(input) {
+      const fk = grid?.fks?.get(input.dataset.new);
+      if (!fk || newRowPickers.has(input)) return;
+      newRowPickers.add(input);
+      const g = grid;
+      fkPicker(input, {
+        c: connections.find(x => x.id === g.connId), db: g.db, table: g.table, fk,
+        enabled: () => fkPrefs.pick && grid === g,
+        onPick: (value, labels) => { input.title = fkLabelText(labels); },
+      }).show();
+    }
+
+    // Campi mostrati per una chiave esterna (al massimo 3, oltre alla colonna riferita):
+    // valgono per la tabella riferita e sono salvati nella connessione
+    let fkDisplayEdit = null; // { g, fk }
+    const FK_DISPLAY_MAX = 3;
+    function fkDisplayDialog(column) {
+      const fk = grid?.fks?.get(column);
+      if (!fk) return;
+      fkDisplayEdit = { g: grid, fk };
+      openModal(t('fk.displayTitle', { table: fk.refTable }), `
+        <p class="db-muted db-fk-intro">${esc(t('fk.displayHint', { column: fk.refColumn, max: FK_DISPLAY_MAX }))}</p>
+        <div class="db-fk-cols">${fk.columns.filter(n => n !== fk.refColumn).map(n => `<label class="db-check"><input type="checkbox" name="db_fk_display" value="${esc(n)}" ${fk.display.includes(n) ? 'checked' : ''} onchange="Ext['db-client'].fkDisplayLimit()"> ${esc(n)}${fk.auto.includes(n) ? ` <span class="db-muted">${esc(t('fk.auto'))}</span>` : ''}</label>`).join('')}</div>`,
+        `${fk.chosen ? `<button class="btn btn-ghost" style="margin-inline-end:auto" onclick="Ext['db-client'].saveFkDisplay(true)">${esc(t('fk.reset'))}</button>` : ''}
+         <button class="btn btn-ghost" onclick="UI.closeModal()">${esc(t('core.action.cancel'))}</button>
+         <button class="btn btn-primary" onclick="Ext['db-client'].saveFkDisplay(false)">${esc(t('core.action.save'))}</button>`);
+      fkDisplayLimit();
+    }
+    function fkDisplayLimit() {
+      const boxes = [...document.querySelectorAll('input[name="db_fk_display"]')];
+      const full = boxes.filter(b => b.checked).length >= FK_DISPLAY_MAX;
+      for (const b of boxes) b.disabled = full && !b.checked;
     }
 
     // Modifica possibile solo con chiave primaria e connessione scrivibile
@@ -834,6 +1006,8 @@ export default {
           ${editable ? `<button class="btn btn-danger btn-sm" data-grid="delete-selected" ${grid.selected.size ? '' : 'hidden'}>${ctx.ui.icon('trash-2')} ${esc(t('grid.deleteSelected', { count: grid.selected.size }))}</button>` : ''}
           ${editsBar(data)}
           ${!data.primaryKey.length ? `<span class="db-badge db-badge-warn" title="${esc(t('grid.noPkTitle'))}">${esc(t('grid.noPk'))}</span>` : ''}
+          ${grid.fks?.size ? `<label class="db-check db-fk-switch" title="${esc(t('fk.showTitle'))}"><input type="checkbox" data-grid="fk-show" ${fkPrefs.show ? 'checked' : ''}> ${esc(t('fk.show'))}</label>
+            <label class="db-check db-fk-switch" title="${esc(t('fk.pickTitle'))}"><input type="checkbox" data-grid="fk-pick" ${fkPrefs.pick ? 'checked' : ''}> ${esc(t('fk.pick'))}</label>` : ''}
           ${grid.filters.map((f, i) => `<span class="db-chip">${esc(f.column)} ${esc(filterLabel(f.op))}${f.op === 'null' || f.op === 'notnull' ? '' : ` <b>${esc(f.value)}</b>`}<button data-grid="remove-filter" data-i="${i}" title="${esc(t('grid.removeFilter'))}"><i data-icon="x"></i></button></span>`).join('')}
           <div class="db-pager">
             <button class="btn btn-ghost btn-sm" data-grid="page" data-p="1" ${grid.page <= 1 ? 'disabled' : ''}>«</button>
@@ -845,11 +1019,11 @@ export default {
           </div>
         </div>
         <div class="db-table-wrap"><table class="data-table db-table">
-          <thead><tr>${editable ? `<th class="db-row-actions"><input type="checkbox" data-grid="select-all" title="${esc(t('grid.selectAll'))}" ${data.rows.length && grid.selected.size === data.rows.length ? 'checked' : ''}></th>` : ''}${data.columns.map(col => `<th data-grid="sort" data-col="${esc(col.name)}" title="${esc(col.type)}${col.key === 'PRI' ? ` · ${esc(t('grid.primaryKey'))}` : ''}">${col.key === 'PRI' ? `${ctx.ui.icon('key-round', { cls: 'db-i-key' })} ` : ''}${esc(col.name)}${sort?.column === col.name ? (sort.dir === 'desc' ? ` ${ctx.ui.icon('arrow-down-wide-narrow')}` : ` ${ctx.ui.icon('arrow-up-narrow-wide')}`) : ''}</th>`).join('')}</tr></thead>
+          <thead><tr>${editable ? `<th class="db-row-actions"><input type="checkbox" data-grid="select-all" title="${esc(t('grid.selectAll'))}" ${data.rows.length && grid.selected.size === data.rows.length ? 'checked' : ''}></th>` : ''}${data.columns.map(col => `<th data-grid="sort" data-col="${esc(col.name)}" title="${esc(col.type)}${col.key === 'PRI' ? ` · ${esc(t('grid.primaryKey'))}` : ''}">${col.key === 'PRI' ? `${ctx.ui.icon('key-round', { cls: 'db-i-key' })} ` : ''}${esc(col.name)}${grid.fks?.has(col.name) ? ` <button class="db-fk-btn" data-grid="fk-display" data-col="${esc(col.name)}" title="${esc(t('fk.displayButton', { table: grid.fks.get(col.name).refTable }))}">${ctx.ui.icon('link')}</button>` : ''}${sort?.column === col.name ? (sort.dir === 'desc' ? ` ${ctx.ui.icon('arrow-down-wide-narrow')}` : ` ${ctx.ui.icon('arrow-up-narrow-wide')}`) : ''}</th>`).join('')}</tr></thead>
           <tbody>${data.rows.map((row, r) => `<tr data-r="${r}" class="${grid.selected.has(r) ? 'db-selected' : ''}">${editable ? `<td class="db-row-actions">
               <input type="checkbox" data-grid="select" data-r="${r}" ${grid.selected.has(r) ? 'checked' : ''}><button data-grid="edit-dialog" data-r="${r}" title="${esc(t('grid.edit'))}"><i data-icon="pencil"></i></button><button data-grid="delete-row" data-r="${r}" title="${esc(t('grid.delete'))}"><i data-icon="trash-2"></i></button></td>` : ''}${row.map((_, c) => {
               const v = shown(data, r, c), dirty = pendingOf(data).has(`${r}|${c}`);
-              return `<td data-c="${c}" class="${v === null ? 'db-null' : ''}${editable ? ' db-editable' : ''}${dirty ? ' db-dirty' : ''}" title="${esc(dirty ? t('edits.was', { value: data.rows[r][c] ?? 'NULL' }) : v ?? 'NULL')}">${v === null ? 'NULL' : esc(v)}</td>`;
+              return `<td data-c="${c}" class="${v === null ? 'db-null' : ''}${editable ? ' db-editable' : ''}${dirty ? ' db-dirty' : ''}" title="${esc(dirty ? t('edits.was', { value: data.rows[r][c] ?? 'NULL' }) : v ?? 'NULL')}">${cellHtml(data.columns[c], v)}</td>`;
             }).join('')}</tr>`).join('')
             || `<tr><td class="db-muted" colspan="${data.columns.length + (editable ? 1 : 0)}">${esc(t('grid.noRows'))}</td></tr>`}
             ${canInsert ? `<tr class="db-new-row">${editable ? `<td class="db-row-actions"><button data-grid="insert-inline" title="${esc(t('grid.insertTitle'))}"><i data-icon="plus"></i></button></td>` : ''}${data.columns.map(col =>
@@ -1413,10 +1587,12 @@ export default {
 
     // Campo di modifica in una cella. onDone(mode, value): mode 'keep' (resta in sospeso),
     // 'save' (Invio: salva tutte le modifiche), 'next'/'prev' (Tab), 'cancel' (Esc)
-    function cellInput(td, value, nullable, onDone) {
+    // setup(input): prima dei tasti del campo (l'elenco delle chiavi esterne usa frecce e Invio)
+    function cellInput(td, value, nullable, onDone, setup) {
       td.innerHTML = `<div class="db-cell-edit"><input class="db-cell-input" value="${esc(value ?? '')}" placeholder="${value === null ? 'NULL' : ''}">
         ${nullable ? `<button title="${esc(t('grid.setNull'))}" data-null>NULL</button>` : ''}</div>`;
       const input = td.querySelector('input');
+      setup?.(input);
       input.focus();
       input.select();
       let done = false;
@@ -1450,6 +1626,7 @@ export default {
       const r = Number(td.parentElement.dataset.r), c = Number(td.dataset.c);
       const col = data.columns[c];
       if (isJsonCol(col)) return jsonDialog(r, c);
+      const fk = grid.fks?.get(col.name);
       cellInput(td, shown(data, r, c), col.nullable, (mode, next) => {
         if (grid?.data !== data) return;
         if (mode !== 'cancel') setPending(data, r, c, next, data.rows[r][c]);
@@ -1459,7 +1636,11 @@ export default {
           const near = neighbourCell($(ctx.root, 'results').querySelector('.db-table'), r, c, mode === 'next' ? 1 : -1);
           if (near) editCell(near);
         }
-      });
+      }, fk && (input => fkPicker(input, {
+        c: connections.find(x => x.id === grid.connId), db: grid.db, table: grid.table, fk,
+        enabled: () => fkPrefs.pick,
+        onPick: (value, labels) => rememberFkLabel(col.name, value, labels),
+      })));
     }
 
     // Salvataggio di tutte le modifiche in sospeso: un UPDATE per riga, una sola conferma,
@@ -1542,16 +1723,28 @@ export default {
           ? `<textarea class="form-input db-json-field" id="${id}" rows="6" spellcheck="false">${esc(v === null ? '' : prettyJson(v))}</textarea>`
           : LONG_TYPES.test(col.dataType)
           ? `<textarea class="form-input" id="${id}" rows="3">${esc(v ?? '')}</textarea>`
-          : `<input class="form-input" id="${id}" value="${esc(v ?? '')}" placeholder="${!editing && isAuto(col) ? esc(t('row.autoPlaceholder')) : esc(col.type)}">`;
+          : `<input class="form-input" id="${id}" value="${esc(v ?? '')}" placeholder="${!editing && isAuto(col) ? esc(t('row.autoPlaceholder')) : esc(col.type)}" autocomplete="off">`;
+        const fk = grid.fks?.get(col.name);
         return `<div class="form-row">
-          <label>${col.key === 'PRI' ? `${ctx.ui.icon('key-round', { cls: 'db-i-key' })} ` : ''}${esc(col.name)} <span class="db-muted">${esc(col.type)}</span></label>
+          <label>${col.key === 'PRI' ? `${ctx.ui.icon('key-round', { cls: 'db-i-key' })} ` : ''}${esc(col.name)} <span class="db-muted">${esc(col.type)}</span>${fk ? ` <span class="db-muted">${ctx.ui.icon('link')} ${esc(`${fk.refTable}.${fk.refColumn}`)}</span>` : ''}</label>
           ${input}
+          ${fk ? `<div class="db-fk-hint" id="${id}_fk">${esc(fkLabelOf(col.name, v))}</div>` : ''}
           ${col.nullable ? `<label class="db-check"><input type="checkbox" id="${id}_null" ${editing && v === null ? 'checked' : ''}> NULL</label>` : ''}
         </div>`;
       }).join('');
-      openModal(t(editing ? 'row.editTitle' : 'row.newTitle'), `<div class="db-row-form">${fields}</div>`,
+      const fkSwitch = grid.fks?.size ? `<label class="db-check db-fk-switch"><input type="checkbox" ${fkPrefs.pick ? 'checked' : ''} onchange="Ext['db-client'].setFkPick(this.checked)"> ${esc(t('fk.pickDialog'))}</label>` : '';
+      openModal(t(editing ? 'row.editTitle' : 'row.newTitle'), `${fkSwitch}<div class="db-row-form">${fields}</div>`,
         `<button class="btn btn-ghost" onclick="UI.closeModal()">${esc(t('core.action.cancel'))}</button>
          <button class="btn btn-primary" onclick="Ext['db-client'].saveRowDialog(${editing ? r : 'null'})">${esc(editing ? t('core.action.save') : t('row.insert'))}</button>`);
+      // chiavi esterne: elenco dei valori e descrizione di quello scelto
+      const g = grid, c = connections.find(x => x.id === g.connId);
+      g.data.columns.forEach((col, i) => {
+        const fk = g.fks?.get(col.name), input = document.getElementById(`f_row_${i}`), hint = document.getElementById(`f_row_${i}_fk`);
+        if (!fk || input?.tagName !== 'INPUT') return;
+        input.addEventListener('input', () => { hint.textContent = fkLabelOf(col.name, input.value); });
+        fkPicker(input, { c, db: g.db, table: g.table, fk, enabled: () => fkPrefs.pick,
+          onPick: (value, labels) => { rememberFkLabel(col.name, value, labels); hint.textContent = fkLabelText(labels); } });
+      });
     }
 
     function addFilter() {
@@ -1603,6 +1796,19 @@ export default {
     });
     $(ctx.root, 'results').addEventListener('change', e => {
       if (e.target.dataset.grid === 'page-size') { grid.pageSize = Number(e.target.value); grid.page = 1; loadGrid(); }
+      else if (e.target.dataset.grid === 'fk-pick') setFkPref('pick', e.target.checked);
+      else if (e.target.dataset.grid === 'fk-show') {
+        setFkPref('show', e.target.checked);
+        if (fkPrefs.show) refreshLabels(); else renderGrid();
+      }
+    });
+    async function refreshLabels(g = grid) {
+      const tab = current;
+      await loadFkLabels(connections.find(x => x.id === g.connId), g);
+      inTab(tab, () => { if (grid === g) renderGrid(); });
+    }
+    $(ctx.root, 'results').addEventListener('focusin', e => {
+      if (grid && fkPrefs.pick && e.target.matches?.('input[data-new]')) newRowPicker(e.target);
     });
     $(ctx.root, 'results').addEventListener('click', e => {
       const el = e.target.closest('[data-grid]');
@@ -1615,6 +1821,7 @@ export default {
         grid.page = 1;
         loadGrid();
       } else if (a === 'add-filter') addFilter();
+      else if (a === 'fk-display') fkDisplayDialog(el.dataset.col);
       else if (a === 'insert-dialog') rowDialog(null);
       else if (a === 'export') exportTableMenu(el, connections.find(x => x.id === grid.connId), grid.db, grid.table, true);
       else if (a === 'edit-dialog') rowDialog(Number(el.dataset.r));
@@ -2510,6 +2717,20 @@ export default {
         sqlInput.focus();
       },
       clearHistory() { try { sessionStorage.removeItem(HISTORY_KEY); } catch {} closeModal(); toast(t('history.cleared')); },
+      setFkPick(on) { setFkPref('pick', on); if (grid?.data) renderGrid(); },
+      fkDisplayLimit,
+      async saveFkDisplay(reset) {
+        const edit = fkDisplayEdit;
+        if (!edit) return;
+        const columns = reset ? null : [...document.querySelectorAll('input[name="db_fk_display"]:checked')].map(b => b.value);
+        try {
+          await ctx.api.put(`/connections/${encodeURIComponent(edit.g.connId)}/fk-display`, { db: edit.fk.refDatabase, table: edit.fk.refTable, columns });
+        } catch (e) { toast(e.message, 'error'); return; }
+        fkDisplayEdit = null;
+        closeModal();
+        toast(t('fk.displaySaved'), 'success');
+        refreshFks(edit.g);
+      },
       saveRowDialog(r) {
         const editing = r != null;
         const row = editing ? grid.data.rows[r] : null;

@@ -592,5 +592,22 @@
   "addons.tabMissing": "L'add-on di questa tab non è più installato o è spento.",
   "designer.retry": "Stai correggendo la migration {file}, non andata a buon fine: salvando la riscrivi invece di crearne un'altra.",
   "migrate.replaces": "Riscrive la migration {file} in {dir}, che non era andata a buon fine.",
-  "errors.migration_replace_invalid": "Migration da riscrivere non trovata: {file}"
+  "errors.migration_replace_invalid": "Migration da riscrivere non trovata: {file}",
+  "fk.show": "Descrizioni FK",
+  "fk.showTitle": "Nelle colonne con chiave esterna mostra, accanto al valore, i campi della tabella riferita",
+  "fk.pick": "FK da elenco",
+  "fk.pickTitle": "Scegli i valori delle chiavi esterne da un elenco invece di scriverli",
+  "fk.pickDialog": "Scegli i valori delle chiavi esterne da un elenco",
+  "fk.displayButton": "Campi mostrati di {table}",
+  "fk.displayTitle": "Campi mostrati di {table}",
+  "fk.displayHint": "Oltre a {column} si mostrano fino a {max} campi: valgono per tutte le chiavi esterne verso questa tabella e sono salvati nella connessione.",
+  "fk.auto": "(predefinito)",
+  "fk.reset": "Torna ai predefiniti",
+  "fk.displaySaved": "Campi mostrati salvati",
+  "fk.none": "Nessun valore",
+  "fk.more": "Mostrati i primi {count}: scrivi per cercare",
+  "fk.loading": "Caricamento…",
+  "errors.fk_not_found": "La colonna {column} non è una chiave esterna su una sola colonna",
+  "errors.fk_display_invalid": "Campi mostrati non validi (al massimo {max})",
+  "errors.connection_fk_display": "connessione \"{id}\": campi mostrati delle chiavi esterne non validi"
 }
