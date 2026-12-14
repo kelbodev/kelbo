@@ -142,6 +142,23 @@ test('migration: file nel repository, DDL, errori e schema letto di nuovo', asyn
     current = (await api('GET', '/connections/c/databases/app/tables/ordini/definition')).json.definition;
     assert.ok(current.columns.some(c => c.name === 'stato'), 'colonna ancora presente');
 
+    // 6e. migration salvata e fallita fuori da Kelbo (es. lo script npm): corretta, riscrive lo stesso
+    // file invece di crearne un altro; un file che non c'è non si riscrive
+    const fixed = [{ op: 'drop_column', table: 'ordini', name: 'tipo' }];
+    r = await migrate({ operations: fixed, replaceFile: '008_ordini_drop_stato.sql' });
+    assert.deepEqual([r.status, r.json.migration.file, r.json.migration.replaces], [428, '008_ordini_drop_stato.sql', true]);
+    r = await migrate({ operations: fixed, replaceFile: '008_ordini_drop_stato.sql', confirm: r.json.token, migration: { run: false } });
+    assert.deepEqual([r.status, r.json.file], [200, '008_ordini_drop_stato.sql']);
+    const rewritten = fs.readFileSync(path.join(dir, '008_ordini_drop_stato.sql'), 'utf8');
+    assert.match(rewritten, /DROP COLUMN `tipo`/);
+    assert.doesNotMatch(rewritten, /`stato`/);
+    assert.equal(fs.readdirSync(dir).filter(f => f.startsWith('009_')).length, 0, 'nessun file nuovo');
+    assert.equal((await migrate({ operations: fixed, replaceFile: '099_nope_drop.sql' })).status, 404);
+    assert.equal((await migrate({ operations: fixed, replaceFile: '../package.json' })).status, 404);
+    // senza replaceFile: di nuovo un file nuovo
+    assert.equal((await migrate({ operations: fixed })).json.migration.file, '009_ordini_drop_tipo.sql');
+    fs.writeFileSync(path.join(dir, '008_ordini_drop_stato.sql'), '-- rimessa com\'era per i passi dopo\nALTER TABLE ordini DROP COLUMN stato;\n');
+
     // 7. senza repository collegato: solo DDL, nessun file
     await api('DELETE', '/connections/c/migrations');
     const plain = [{ op: 'drop_index', table: 'ordini', name: 'ix_stato' }];

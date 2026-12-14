@@ -947,6 +947,7 @@ export default {
       const linked = migStatus.get(conn?.id)?.linked;
       ctx.ui.patch($(ctx.root, 'results'), `
         <div class="db-designer">
+          ${designer.retryFile ? `<div class="db-designer-retry">${ctx.ui.icon('rotate-ccw')} ${esc(t('designer.retry', { file: designer.retryFile }))}</div>` : ''}
           <div class="db-designer-head">
             <strong>${esc(mode === 'alter' ? t('designer.editTitle', { table: `${db}.${designer.table}` }) : t('designer.title', { db }))}</strong>
             ${txt('name', def.name, `placeholder="${esc(t('designer.tableName'))}" data-scope="table"`)}
@@ -1034,9 +1035,15 @@ export default {
       const c = connections.find(x => x.id === designer.connId);
       const { db, mode, table } = designer;
       const { definition, renames } = designerDefinition();
-      const body = mode === 'create'
-        ? { operations: [{ op: 'create_table', table: definition.name, definition }] }
-        : { design: { table, definition, renames, newName: definition.name } };
+      // le modifiche com'erano: se la migration poi fallisce si torna qui, già compilato
+      const snapshot = JSON.parse(JSON.stringify(designer));
+      const body = {
+        ...(mode === 'create'
+          ? { operations: [{ op: 'create_table', table: definition.name, definition }] }
+          : { design: { table, definition, renames, newName: definition.name } }),
+        // migration fallita da rifare: il salvataggio la riscrive invece di crearne un'altra
+        ...(designer.retryFile ? { replaceFile: designer.retryFile } : {}),
+      };
       const name = definition.name || table;
       migrateFlow(c, db, body, async () => {
         designer = null;
@@ -1044,8 +1051,17 @@ export default {
         await refreshDatabase(c, db);
         showStructure(c, db, name);
       }, {
-        // dopo "Salva solo la migration" e lo script npm: di nuovo il designer, con la struttura riletta
-        back: async () => {
+        // dopo "Salva solo la migration" e lo script npm: di nuovo il designer. Script fallito (o non
+        // lanciato): le modifiche com'erano, e il prossimo salvataggio riscrive la stessa migration;
+        // script riuscito: la struttura riletta dal DB, e il prossimo salvataggio è una migration nuova
+        back: async ({ failed, file } = {}) => {
+          if (failed && file) {
+            designer = { ...snapshot, retryFile: file };
+            grid = null;
+            lastResult = null;
+            renderDesigner();
+            return;
+          }
           designer = null;
           open.add(nodeKey('d', c.id, db));
           await refreshDatabase(c, db);
@@ -1113,7 +1129,12 @@ export default {
       const { data, c, db } = pendingMigrate;
       const m = data.migration;
       const warnings = data.warnings || [];
-      const fileBlock = m ? `
+      const fileBlock = m?.replaces ? `
+          <p class="db-mg-replace">${ctx.ui.icon('rotate-ccw')} ${esc(t('migrate.replaces', { file: m.file, dir: `${m.repo}/${m.dir}` }))}</p>
+          <input type="checkbox" id="f_mg_save" checked hidden>
+          <div class="db-mg-file-name db-mono" data-role="mg-file">${esc(m.file)}</div>
+          <pre class="db-confirm-sql" data-role="mg-content">${highlightSql(m.content, esc)}</pre>`
+        : m ? `
           <div class="db-mg-name">
             <label class="db-check"><input type="checkbox" id="f_mg_save" checked onchange="Ext['db-client'].migRefresh()"> ${esc(t('migrate.save', { dir: `${m.repo}/${m.dir}` }))}</label>
             <div class="db-mg-fields">
@@ -1155,7 +1176,8 @@ export default {
       if (!p) return;
       const save = document.getElementById('f_mg_save');
       const fileEl = document.querySelector('[data-role="mg-file"]');
-      if (fileEl) { fileEl.textContent = migrateFileName(); fileEl.classList.toggle('db-mg-off', save && !save.checked); }
+      if (fileEl && !p.data.migration?.replaces) fileEl.textContent = migrateFileName();
+      if (fileEl) { fileEl.classList.toggle('db-mg-off', save && !save.checked); }
       document.querySelector('[data-role="mg-content"]')?.classList.toggle('db-mg-off', save && !save.checked);
       const ack = document.getElementById('f_mg_ack');
       const btn = document.querySelector('[data-role="mg-apply"]');
@@ -2511,7 +2533,7 @@ export default {
       migRunStart: () => migRunStart(),
       migRunStop: () => migRunStop(),
       async migRunClose() { const r = migRunEnd(); await r?.done?.(); },
-      async migRunBack() { const r = migRunEnd(); await r?.back?.(); },
+      async migRunBack() { const r = migRunEnd(); await r?.back?.({ failed: r.exitCode !== 0, file: r.file }); },
       saveAsMigration() {
         const p = pendingConfirm;
         pendingConfirm = null;

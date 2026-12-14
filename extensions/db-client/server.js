@@ -993,10 +993,20 @@ module.exports = function createDbClient(ctx) {
         const { db } = req.params;
         if (!DB_NAME_RE.test(db)) throw ctx.error(400, 'database_invalid');
         if (conn.readOnly) throw ctx.error(403, 'read_only');
-        const { migration = {}, confirm, acknowledgeWarnings, design } = req.body;
+        const { migration = {}, confirm, acknowledgeWarnings, design, replaceFile } = req.body;
         const folder = linkedFolder(conn);
         const save = !!folder && migration.save !== false;
         const run = migration.run !== false;
+        // migration salvata e poi fallita (es. lo script npm del progetto): il nuovo salvataggio la
+        // riscrive, con lo stesso nome, invece di crearne un'altra. Solo un file che c'è già nella
+        // cartella collegata, con un nome da migration
+        let replace = null;
+        if (replaceFile != null) {
+          if (!folder) throw ctx.error(400, 'migration_replace_invalid', { file: String(replaceFile) });
+          const name = String(replaceFile);
+          if (!mig.FILE_RE.test(name) || !fs.existsSync(path.join(folder.abs, name))) throw ctx.error(404, 'migration_replace_invalid', { file: name });
+          replace = name;
+        }
 
         try {
           const pool = await poolFor(conn, db);
@@ -1022,6 +1032,7 @@ module.exports = function createDbClient(ctx) {
           const table = migration.table || proposal.table;
           const operation = migration.operation || proposal.operation;
           const fileFor = async () => {
+            if (replace) return { n: null, name: replace, replaces: true };
             const n = numbering(folder.repo, folder.dir);
             return { n, name: migCall(() => mig.fileName(n.next, n.width, table, operation)) };
           };
@@ -1037,6 +1048,7 @@ module.exports = function createDbClient(ctx) {
               linked: !!folder, proposal: { table, operation },
               migration: preview && {
                 file: preview.name, dir: folder.dir, repo: folder.repo.label, content: content(preview.name),
+                ...(preview.replaces ? { replaces: true } : {}),
               },
             });
           }
@@ -1048,7 +1060,8 @@ module.exports = function createDbClient(ctx) {
           if (save) {
             if (!fs.existsSync(folder.abs)) throw ctx.error(404, 'dir_not_found', { dir: folder.dir });
             file = (await fileFor()).name;
-            abs = migCall(() => mig.writeExclusive(folder.abs, file, content(file)));
+            abs = replace ? path.join(folder.abs, file) : migCall(() => mig.writeExclusive(folder.abs, file, content(file)));
+            if (replace) mig.writeAtomic(abs, content(file));
           }
           if (!run) return res.json({ ok: true, ran: false, executed: [], file, dir: folder.dir, sql });
           // 2. istruzioni sul DB, una alla volta

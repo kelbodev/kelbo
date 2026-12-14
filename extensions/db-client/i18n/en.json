@@ -589,5 +589,8 @@
   "form.filePlaceholder": "e.g. data/app.sqlite (relative to the project) or /absolute/path.db",
   "errors.ddl_rebuild_required": "In SQLite this change needs the table to be rebuilt: make it from the designer",
   "addons.failed": "Add-on error: {error}",
-  "addons.tabMissing": "The add-on of this tab is no longer installed or is switched off."
+  "addons.tabMissing": "The add-on of this tab is no longer installed or is switched off.",
+  "designer.retry": "You are fixing the migration {file}, which failed: saving rewrites it instead of creating another one.",
+  "migrate.replaces": "Rewrites the migration {file} in {dir}, which had failed.",
+  "errors.migration_replace_invalid": "Migration to rewrite not found: {file}"
 }

@@ -6,6 +6,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [2.46.2] - 2026-12-14
+
+### Changed
+- Database: after *Save the migration only* and the project's npm script, **Back to editing** depends on how the script went. If it failed (or was not run), the designer opens again with the changes as they were, says which migration is being fixed, and the next save **rewrites the same migration file** (same number and name) instead of creating another one; the migration dialog says so. If it succeeded, the designer reads the structure from the database again and the next save is a new migration, as before. `POST …/migrate` accepts `replaceFile` (an existing migration file of the linked folder).
+
 ## [2.46.1] - 2026-12-09
 
 ### Changed

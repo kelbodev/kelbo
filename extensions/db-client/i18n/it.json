@@ -589,5 +589,8 @@
   "form.filePlaceholder": "es. data/app.sqlite (relativo al progetto) o /percorso/assoluto.db",
   "errors.ddl_rebuild_required": "Questa modifica in SQLite richiede di ricostruire la tabella: falla dal designer",
   "addons.failed": "Errore di un add-on: {error}",
-  "addons.tabMissing": "L'add-on di questa tab non è più installato o è spento."
+  "addons.tabMissing": "L'add-on di questa tab non è più installato o è spento.",
+  "designer.retry": "Stai correggendo la migration {file}, non andata a buon fine: salvando la riscrivi invece di crearne un'altra.",
+  "migrate.replaces": "Riscrive la migration {file} in {dir}, che non era andata a buon fine.",
+  "errors.migration_replace_invalid": "Migration da riscrivere non trovata: {file}"
 }
