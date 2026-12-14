@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [2.48.0] - 2026-12-14
+
 ### Changed
 - Dialogs of an extension open inside the area of its section instead of over the whole app: the section tabs, the sidebar and the header stay usable. Moving to another section puts the dialog aside, with what was typed, and it comes back when returning; each section keeps its own. Dialogs of the core (export, import, extensions, projects, master password, MCP, updates) still block the whole app, and when closed they give back the dialog of the extension they covered. The `ui:modal` event now tells which extension the dialog belongs to (`detail.ext`, `detail.scope`).
 
