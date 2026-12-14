@@ -6,6 +6,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [2.46.3] - 2026-12-14
+
+### Fixed
+- Database: the table designer no longer jumps back to the top when a column is added, a type is changed or an option is ticked: scroll position and the active field stay where they were. *+ Column* puts the cursor in the name of the new column and brings it into view.
+
 ## [2.46.2] - 2026-12-14
 
 ### Changed

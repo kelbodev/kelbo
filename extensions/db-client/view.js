@@ -938,8 +938,40 @@ export default {
     const moveButtons = (i, count) =>
       `<button class="btn btn-ghost btn-sm" data-dz-act="up" ${i ? '' : 'disabled'} title="${esc(t('designer.moveUp'))}">${ctx.ui.icon('arrow-up')}</button><button class="btn btn-ghost btn-sm" data-dz-act="down" ${i < count - 1 ? '' : 'disabled'} title="${esc(t('designer.moveDown'))}">${ctx.ui.icon('arrow-down')}</button>`;
 
-    function renderDesigner() {
+    // Il designer si ridisegna a ogni modifica (colonna aggiunta, tipo cambiato…): scorrimento e campo
+    // attivo restano dov'erano, invece di tornare in cima. focusNew: un campo da attivare dopo
+    // (es. il nome della colonna appena aggiunta), portato in vista
+    const DZ_SCROLLERS = '.db-designer, .db-designer .db-table-wrap';
+    const DZ_ROWS = '[data-col], [data-index], [data-fk]';
+    function renderDesigner(focusNew = null) {
       if (!designer) return;
+      const box = $(ctx.root, 'results');
+      const scrolls = [box, ...box.querySelectorAll(DZ_SCROLLERS)].map(el => [el.scrollTop, el.scrollLeft]);
+      const act = document.activeElement;
+      const row = act && box.contains(act) ? act.closest(DZ_ROWS) : null;
+      const focusKey = act && box.contains(act) && act.dataset.dz ? {
+        dz: act.dataset.dz, scope: act.dataset.scope || null,
+        row: row ? [...row.attributes].find(a => ['data-col', 'data-index', 'data-fk'].includes(a.name)) : null,
+        start: act.selectionStart ?? null, end: act.selectionEnd ?? null,
+      } : null;
+      renderDesignerHtml();
+      [box, ...box.querySelectorAll(DZ_SCROLLERS)].forEach((el, i) => { if (scrolls[i]) [el.scrollTop, el.scrollLeft] = scrolls[i]; });
+      if (focusNew) {
+        const el = box.querySelector(focusNew);
+        if (el) { el.focus({ preventScroll: true }); el.scrollIntoView({ block: 'nearest' }); }
+        return;
+      }
+      if (focusKey && document.activeElement === document.body) {
+        const rowSel = focusKey.row ? `[${focusKey.row.name}="${CSS.escape(focusKey.row.value)}"] ` : '';
+        const el = box.querySelector(`${rowSel}[data-dz="${CSS.escape(focusKey.dz)}"]${focusKey.scope ? `[data-scope="${CSS.escape(focusKey.scope)}"]` : ''}`);
+        if (el) {
+          el.focus({ preventScroll: true });
+          try { if (focusKey.start != null) el.setSelectionRange(focusKey.start, focusKey.end); } catch { /* non è un campo di testo */ }
+        }
+      }
+    }
+
+    function renderDesignerHtml() {
       const { def, db, mode } = designer;
       const colNames = def.columns.map(c => c.name).filter(Boolean);
       const tables = (cache.get(nodeKey('d', designer.connId, db)) || []).map?.(tb => tb.name) || [];
@@ -1081,7 +1113,7 @@ export default {
       if (!a || !designer) return;
       const d = designer.def;
       const row = () => Number(e.target.closest('[data-col]').dataset.col);
-      if (a === 'add-col') d.columns.push(newColumn());
+      if (a === 'add-col') { d.columns.push(newColumn()); renderDesigner(`[data-col="${d.columns.length - 1}"] [data-dz="name"]`); return; }
       else if (a === 'del-col') d.columns.splice(row(), 1);
       else if (a === 'up' || a === 'down') {
         const i = row(), j = a === 'up' ? i - 1 : i + 1;
