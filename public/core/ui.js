@@ -146,18 +146,108 @@ window.UI = (() => {
   }
 
   // ---- MODAL ----
-  function openModal(title, bodyHtml, footerHtml) {
-    document.getElementById('modal').className = 'modal'; // classi extra (es. modal-wide) solo per il dialog che le aggiunge
-    document.getElementById('modalTitle').textContent = title;
-    document.getElementById('modalBody').innerHTML = bodyHtml;
-    document.getElementById('modalFooter').innerHTML = footerHtml;
-    document.getElementById('modalOverlay').classList.add('open');
-    document.dispatchEvent(new CustomEvent('ui:modal', { detail: { open: true } }));
+  // Due tipi: quelli del core (export, import, estensioni, vault…) coprono tutta l'app; quelli di
+  // un'estensione (opts.owner, dato da ctx.ui.openModal) coprono solo l'area della sezione mostrata,
+  // così tab e sidebar restano cliccabili. Il dialog è uno solo (gli id modal, modalBody… restano):
+  // cambiando sezione quello dell'estensione si mette da parte, con il suo contenuto, e torna al
+  // ritorno; un modale del core lo copre e alla chiusura lo restituisce.
+  // L'evento ui:modal ({ open, ext, scope }) segnala apertura e chiusura, non gli spostamenti.
+  let modalScope = null;   // sezione mostrata (codice dell'estensione), da setModalScope
+  let shownModal = null;   // { scope, owner } del dialog aperto; scope null = del core
+  const parkedModals = new Map(); // sezione → { owner, cls, title, body, footer } (frammenti)
+  const modalEls = () => ({
+    overlay: document.getElementById('modalOverlay'), modal: document.getElementById('modal'),
+    title: document.getElementById('modalTitle'), body: document.getElementById('modalBody'), footer: document.getElementById('modalFooter'),
+  });
+  const modalEvent = (open, m) => document.dispatchEvent(new CustomEvent('ui:modal', { detail: { open, ext: m?.owner ?? null, scope: m?.scope ?? null } }));
+  // Mette l'overlay sopra la sezione (dentro .main) o sopra tutta l'app
+  function placeOverlay(scoped) {
+    const { overlay } = modalEls();
+    const host = scoped ? document.querySelector('.main') || document.body : document.body;
+    if (overlay.parentElement !== host) host.appendChild(overlay);
+    overlay.classList.toggle('modal-overlay-scoped', !!scoped && host !== document.body);
   }
-  function closeModal() {
-    document.getElementById('modalOverlay').classList.remove('open');
-    document.dispatchEvent(new CustomEvent('ui:modal', { detail: { open: false } }));
+  const moveChildren = (from, to) => { while (from.firstChild) to.appendChild(from.firstChild); return to; };
+  // Il dialog dell'estensione aperto va da parte (nodi spostati: valori e ascoltatori restano)
+  function parkShown() {
+    if (!shownModal || shownModal.scope === null) return;
+    const el = modalEls();
+    parkedModals.set(shownModal.scope, {
+      owner: shownModal.owner, cls: el.modal.className, title: el.title.textContent,
+      body: moveChildren(el.body, document.createDocumentFragment()), footer: moveChildren(el.footer, document.createDocumentFragment()),
+    });
+    el.overlay.classList.remove('open');
+    shownModal = null;
   }
+  // Riprende il dialog messo da parte della sezione mostrata, se c'è e nessun altro è aperto
+  function restoreParked() {
+    const saved = modalScope !== null && !shownModal && parkedModals.get(modalScope);
+    if (!saved) return;
+    parkedModals.delete(modalScope);
+    const el = modalEls();
+    el.modal.className = saved.cls;
+    el.title.textContent = saved.title;
+    el.body.replaceChildren(saved.body);
+    el.footer.replaceChildren(saved.footer);
+    placeOverlay(true);
+    el.overlay.classList.add('open');
+    shownModal = { scope: modalScope, owner: saved.owner };
+  }
+  function openModal(title, bodyHtml, footerHtml, opts = {}) {
+    const owner = opts.owner ?? null;
+    const scope = owner === null ? null : modalScope;
+    if (scope !== null && shownModal?.scope === null) {
+      // un modale del core è aperto: questo aspetta dietro, nella sua sezione
+      const tpl = document.createElement('template');
+      const frag = html => { tpl.innerHTML = html; return tpl.content.cloneNode(true); };
+      const prev = parkedModals.get(scope);
+      parkedModals.set(scope, { owner, cls: 'modal', title, body: frag(bodyHtml), footer: frag(footerHtml) });
+      if (prev) modalEvent(false, { owner: prev.owner, scope });
+      return;
+    }
+    if (scope === null) parkShown(); // il core copre quello dell'estensione, che poi torna
+    else if (parkedModals.has(scope)) { const prev = parkedModals.get(scope); parkedModals.delete(scope); modalEvent(false, { owner: prev.owner, scope }); }
+    const el = modalEls();
+    el.modal.className = 'modal'; // classi extra (es. modal-wide) solo per il dialog che le aggiunge
+    el.title.textContent = title;
+    el.body.innerHTML = bodyHtml;
+    el.footer.innerHTML = footerHtml;
+    placeOverlay(scope !== null);
+    el.overlay.classList.add('open');
+    shownModal = { scope, owner };
+    modalEvent(true, shownModal);
+  }
+  // Senza opts (UI.closeModal(), pulsanti ✕ e Annulla): chiude il dialog visibile.
+  // Con opts.owner (ctx.ui.closeModal): solo quello dell'estensione, anche se messo da parte
+  function closeModal(opts = {}) {
+    const owner = opts.owner ?? null;
+    if (owner !== null && shownModal?.owner !== owner) {
+      for (const [scope, saved] of parkedModals) {
+        if (saved.owner !== owner) continue;
+        parkedModals.delete(scope);
+        modalEvent(false, { owner, scope });
+        return;
+      }
+      return;
+    }
+    const closed = shownModal;
+    modalEls().overlay.classList.remove('open');
+    shownModal = null;
+    modalEvent(false, closed);
+    restoreParked();
+  }
+  // Sezione mostrata (shell): il dialog dell'estensione lasciata va da parte, quello di questa torna
+  function setModalScope(code) {
+    if (code === modalScope) return;
+    if (shownModal && shownModal.scope !== null) parkShown();
+    modalScope = code ?? null;
+    restoreParked();
+  }
+  // Funzioni del dialog per un'estensione (ctx.ui): aprono nell'area della sezione mostrata
+  const modalFor = owner => ({
+    openModal: (title, bodyHtml, footerHtml) => openModal(title, bodyHtml, footerHtml, { owner }),
+    closeModal: () => closeModal({ owner }),
+  });
 
   // Aggiornamento di un contenitore che si ridisegna da solo (polling, blur, change): niente se
   // l'HTML è lo stesso dell'ultima volta; rimandato a dopo il clic se il mouse è premuto dentro il
@@ -338,5 +428,5 @@ window.UI = (() => {
   // click fuori dal modal lo chiude
   document.getElementById('modalOverlay').addEventListener('click', e => { if (e.target === e.currentTarget) closeModal(); });
 
-  return { t: I18n.t, fmt: I18n.fmt, errorText: I18n.errorText, esc, js, cssColor, extColor, ansiToHtml, ansiState, toast, openModal, closeModal, patch, apiClient, formatUptime, toolNotice, contextMenu, closeContextMenu, icon, iconOrText, isIconName, badgeHtml };
+  return { t: I18n.t, fmt: I18n.fmt, errorText: I18n.errorText, esc, js, cssColor, extColor, ansiToHtml, ansiState, toast, openModal, closeModal, setModalScope, modalFor, patch, apiClient, formatUptime, toolNotice, contextMenu, closeContextMenu, icon, iconOrText, isIconName, badgeHtml };
 })();
