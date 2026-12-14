@@ -6,6 +6,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Added
+- **Database 1.2: foreign keys in the table data view.** A foreign key column (on one column) shows, next to the value, fields of the referenced table: by default the first two that are not the key (text columns first); the 🔗 in the column header chooses up to three, saved in the connection (`fkDisplay`, per referenced table) and used for every foreign key that points to that table. Inline editing, the new row at the bottom of the grid and the *New row* / *Edit row* dialog choose the value from a list of the referenced rows (key and fields, searchable while typing, arrows and Enter or click), or take it typed freely. Two switches of the data bar, remembered by the browser, turn the descriptions and the list on and off; the dialog has the list switch too. New routes `GET …/tables/:table/foreign-keys`, `POST …/fk-options`, `POST …/fk-labels`, `PUT /connections/:id/fk-display`.
+
 ## [2.46.3] - 2026-12-14
 
 ### Fixed

@@ -8,12 +8,13 @@ const fs = require('fs');
 const path = require('path');
 const mig = require('./migrations');
 
-const CONNECTION_FIELDS = ['id', 'label', 'type', 'host', 'port', 'database', 'user', 'password', 'projectId', 'tunnel', 'readOnly', 'migrations', 'folder', 'options', 'file'];
+const CONNECTION_FIELDS = ['id', 'label', 'type', 'host', 'port', 'database', 'user', 'password', 'projectId', 'tunnel', 'readOnly', 'migrations', 'folder', 'options', 'file', 'fkDisplay'];
 // opzioni del motore (connection.options): chiave → booleano, numero o testo breve
 const OPTION_KEY_RE = /^[A-Za-z][A-Za-z0-9_]{0,40}$/;
 const FOLDER_FIELDS = ['id', 'label'];
 const HOST_RE = /^(\[[0-9a-f:.]+\]|[A-Za-z0-9._-]{1,253})$/i;  // nome host, IPv4 o [IPv6]
 const DB_NAME_RE = /^[^`\\/\x00]{1,64}$/;                       // nome database MySQL (niente backtick, slash, NUL)
+const FK_DISPLAY_MAX = 500, FK_DISPLAY_COLUMNS = 3, FK_OPTIONS_MAX = 200, FK_LABELS_MAX = 1000; // chiavi esterne
 const CONNECT_TIMEOUT_MS = 8000;
 const DEFAULT_ROW_LIMIT = 1000;
 const MAX_ROW_LIMIT = 10000;
@@ -128,6 +129,9 @@ module.exports = function createDbClient(ctx) {
     if (c.folder != null && !KEY_RE.test(c.folder)) throw bad('folder');
     if (c.options != null && (typeof c.options !== 'object' || Array.isArray(c.options) || Object.keys(c.options).length > 20
         || Object.entries(c.options).some(([k, v]) => !OPTION_KEY_RE.test(k) || !(typeof v === 'boolean' || Number.isFinite(v) || (typeof v === 'string' && v.length <= 200))))) throw bad('options');
+    // chiavi esterne: campi mostrati accanto al valore, per tabella riferita { "db.tabella": [colonne] }
+    if (c.fkDisplay != null && (typeof c.fkDisplay !== 'object' || Array.isArray(c.fkDisplay) || Object.keys(c.fkDisplay).length > FK_DISPLAY_MAX
+        || Object.entries(c.fkDisplay).some(([k, v]) => k.length > 200 || !Array.isArray(v) || v.length > FK_DISPLAY_COLUMNS || !v.every(x => typeof x === 'string' && DB_NAME_RE.test(x))))) throw bad('fk_display');
     if (c.migrations != null) {
       const m = c.migrations;
       // "applied" veniva scritto dalla 1.8.0: accettato e ignorato
@@ -345,6 +349,38 @@ module.exports = function createDbClient(ctx) {
     pools.set(k, { pool, signature, engine });
     return pool;
   }
+
+  // ---- chiavi esterne: valori da scegliere e descrizioni (il valore + fino a 3 campi della tabella riferita) ----
+  // Solo chiavi su una colonna. Campi mostrati: quelli scelti per la tabella riferita (salvati nella
+  // connessione) o i primi due che non sono la chiave, i testi prima
+  const fkDisplayKey = (db, table) => `${db}.${table}`;
+  async function tableFks(conn, engine, pool, db, table) {
+    if (!DB_NAME_RE.test(db || '') || !DB_NAME_RE.test(table || '')) throw ctx.error(400, 'name_invalid');
+    const info = await engine.tableInfo(pool, db, table);
+    if (!info) throw ctx.error(404, 'table_not_found', { table });
+    const out = [];
+    for (const fk of info.foreignKeys || []) {
+      if (fk.columns.length !== 1 || fk.refColumns.length !== 1) continue;
+      const refDb = fk.refDatabase || db;
+      let cols = [];
+      try { cols = await engine.columns(pool, refDb, fk.refTable); } catch { continue; }
+      if (!cols.length) continue;
+      const names = cols.map(c => c.name);
+      const saved = (conn.fkDisplay || {})[fkDisplayKey(refDb, fk.refTable)];
+      const isText = c => /char|text|string|clob/i.test(c.dataType || c.type || '');
+      const others = cols.filter(c => c.name !== fk.refColumns[0]);
+      const auto = [...others.filter(isText), ...others.filter(c => !isText(c))].slice(0, 2).map(c => c.name);
+      const display = Array.isArray(saved) ? saved.filter(n => names.includes(n) && n !== fk.refColumns[0]) : auto;
+      out.push({ column: fk.columns[0], refDatabase: refDb, refTable: fk.refTable, refColumn: fk.refColumns[0], display, auto, chosen: Array.isArray(saved), columns: names });
+    }
+    return out;
+  }
+  async function fkOf(conn, engine, pool, db, table, column) {
+    const fk = (await tableFks(conn, engine, pool, db, table)).find(x => x.column === column);
+    if (!fk) throw ctx.error(404, 'fk_not_found', { column: String(column) });
+    return fk;
+  }
+  const fkSelect = (engine, fk) => [fk.refColumn, ...fk.display].map(n => engine.quoteId(n)).join(', ');
 
   // Parti comuni di anteprima ed export di una tabella: colonne verificate, WHERE con
   // parametri (ricerca su tutte le colonne + filtri), ORDER BY su una colonna esistente
@@ -730,6 +766,81 @@ module.exports = function createDbClient(ctx) {
         } catch (e) {
           sendFailure(res, e, 502, {}, engine);
         }
+      },
+
+      // Chiavi esterne della tabella (su una colonna): tabella e colonna riferite, campi mostrati
+      async foreignKeys(req, res) {
+        const conn = connectionOr404(req.params.id);
+        const engine = engineFor(conn);
+        try {
+          const pool = await poolFor(conn);
+          res.json({ foreignKeys: await tableFks(conn, engine, pool, req.params.db, req.params.table) });
+        } catch (e) { sendFailure(res, e, 400, {}, engine); }
+      },
+
+      // { column, q? }: righe della tabella riferita da scegliere → { rows: [{ value, labels }], more }
+      async fkOptions(req, res) {
+        const conn = connectionOr404(req.params.id);
+        const engine = engineFor(conn);
+        try {
+          const pool = await poolFor(conn);
+          const fk = await fkOf(conn, engine, pool, req.params.db, req.params.table, String(req.body?.column ?? ''));
+          const q = typeof req.body?.q === 'string' ? req.body.q.trim().slice(0, 200) : '';
+          const cols = [fk.refColumn, ...fk.display];
+          const params = [];
+          let where = '';
+          if (q) {
+            where = ` WHERE (${cols.map(n => (engine.search ? engine.search(engine.quoteId(n)) : `${engine.asText(engine.quoteId(n))} ${engine.likeOperator || 'LIKE'} ?`)).join(' OR ')})`;
+            cols.forEach(() => params.push(`%${escapeLike(q)}%`));
+          }
+          const order = ` ORDER BY ${engine.quoteId(fk.display[0] || fk.refColumn)}${fk.display[0] ? `, ${engine.quoteId(fk.refColumn)}` : ''}`;
+          const paged = engine.page(`SELECT ${fkSelect(engine, fk)} FROM ${engine.qualify(fk.refDatabase, fk.refTable)}${where}${order}`, params, FK_OPTIONS_MAX + 1, 0);
+          const { rows } = await engine.query(pool, paged.sql, paged.params, { rowsAsArray: true });
+          res.json({
+            rows: rows.slice(0, FK_OPTIONS_MAX).map(r => ({ value: cell(r[0]), labels: r.slice(1).map(cell) })),
+            more: rows.length > FK_OPTIONS_MAX, display: fk.display, refTable: fk.refTable, refColumn: fk.refColumn,
+          });
+        } catch (e) { sendFailure(res, e, 400, {}, engine); }
+      },
+
+      // { column, values }: descrizioni dei valori mostrati → { labels: { valore: [campi] } }
+      async fkLabels(req, res) {
+        const conn = connectionOr404(req.params.id);
+        const engine = engineFor(conn);
+        const values = [...new Set((Array.isArray(req.body?.values) ? req.body.values : []).filter(v => v !== null && v !== undefined && String(v).length <= 500).map(String))].slice(0, FK_LABELS_MAX);
+        try {
+          const pool = await poolFor(conn);
+          const fk = await fkOf(conn, engine, pool, req.params.db, req.params.table, String(req.body?.column ?? ''));
+          if (!values.length || !fk.display.length) return res.json({ labels: {}, display: fk.display });
+          const labels = {};
+          for (let i = 0; i < values.length; i += 200) {
+            const chunk = values.slice(i, i + 200);
+            const { rows } = await engine.query(pool, `SELECT ${fkSelect(engine, fk)} FROM ${engine.qualify(fk.refDatabase, fk.refTable)} WHERE ${engine.quoteId(fk.refColumn)} IN (${chunk.map(() => '?').join(', ')})`, chunk, { rowsAsArray: true });
+            for (const r of rows) labels[String(cell(r[0]))] = r.slice(1).map(cell);
+          }
+          res.json({ labels, display: fk.display });
+        } catch (e) { sendFailure(res, e, 400, {}, engine); }
+      },
+
+      // { db, table, columns }: campi mostrati per la tabella riferita (salvati nella connessione);
+      // columns vuoto o null: si torna a quelli automatici
+      setFkDisplay(req, res) {
+        const list = connections();
+        const idx = list.findIndex(c => c.id === req.params.id);
+        if (idx === -1) throw ctx.error(404, 'connection_not_found', { id: req.params.id });
+        const { db, table } = req.body || {};
+        if (!DB_NAME_RE.test(db || '') || !DB_NAME_RE.test(table || '')) throw ctx.error(400, 'name_invalid');
+        const columns = req.body.columns;
+        if (columns != null && (!Array.isArray(columns) || columns.length > FK_DISPLAY_COLUMNS || !columns.every(x => typeof x === 'string' && DB_NAME_RE.test(x)))) throw ctx.error(400, 'fk_display_invalid', { max: FK_DISPLAY_COLUMNS });
+        const display = { ...(list[idx].fkDisplay || {}) };
+        if (columns?.length) display[fkDisplayKey(db, table)] = [...new Set(columns)];
+        else delete display[fkDisplayKey(db, table)];
+        if (Object.keys(display).length > FK_DISPLAY_MAX) throw ctx.error(400, 'fk_display_invalid', { max: FK_DISPLAY_COLUMNS });
+        const next = { ...list[idx], fkDisplay: display };
+        if (!Object.keys(display).length) delete next.fkDisplay;
+        list[idx] = next;
+        ctx.config.set('dbConnections', list);
+        res.json({ ok: true, fkDisplay: next.fkDisplay || {} });
       },
 
       // Anteprima dei dati di una tabella: pagina, ricerca, filtri, ordinamento.

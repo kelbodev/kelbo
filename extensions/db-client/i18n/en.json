@@ -592,5 +592,22 @@
   "addons.tabMissing": "The add-on of this tab is no longer installed or is switched off.",
   "designer.retry": "You are fixing the migration {file}, which failed: saving rewrites it instead of creating another one.",
   "migrate.replaces": "Rewrites the migration {file} in {dir}, which had failed.",
-  "errors.migration_replace_invalid": "Migration to rewrite not found: {file}"
+  "errors.migration_replace_invalid": "Migration to rewrite not found: {file}",
+  "fk.show": "FK descriptions",
+  "fk.showTitle": "In foreign key columns, show the fields of the referenced table next to the value",
+  "fk.pick": "FK from list",
+  "fk.pickTitle": "Choose foreign key values from a list instead of typing them",
+  "fk.pickDialog": "Choose foreign key values from a list",
+  "fk.displayButton": "Fields shown for {table}",
+  "fk.displayTitle": "Fields shown for {table}",
+  "fk.displayHint": "Besides {column}, up to {max} fields are shown: they apply to every foreign key pointing to this table and are saved in the connection.",
+  "fk.auto": "(default)",
+  "fk.reset": "Back to defaults",
+  "fk.displaySaved": "Fields shown saved",
+  "fk.none": "No values",
+  "fk.more": "Showing the first {count}: type to search",
+  "fk.loading": "Loading…",
+  "errors.fk_not_found": "Column {column} is not a single-column foreign key",
+  "errors.fk_display_invalid": "Invalid fields shown (at most {max})",
+  "errors.connection_fk_display": "connection \"{id}\": invalid foreign key display fields"
 }

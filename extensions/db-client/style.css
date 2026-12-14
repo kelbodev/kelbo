@@ -255,3 +255,18 @@
 .db-addon-pane{flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden}
 .db-addon-pane[hidden]{display:none}
 .db-designer-retry,.db-mg-replace{display:flex;align-items:center;gap:6px;padding:6px 10px;margin-bottom:8px;border:1px solid color-mix(in srgb,var(--warning) 50%,var(--border));border-radius:var(--radius);background:color-mix(in srgb,var(--warning) 10%,transparent);font-size:12.5px}
+/* chiavi esterne: descrizioni, elenco dei valori, campi mostrati */
+.db-fk-label{color:var(--muted)}
+.db-grid-bar .db-fk-switch{margin-top:0}
+#modal .db-fk-switch{margin:0 0 10px}
+.db-fk-btn{background:none;border:0;padding:0 2px;color:var(--muted);cursor:pointer;vertical-align:middle}
+.db-fk-btn:hover{color:var(--ext-color)}
+.db-fk-drop{position:fixed;z-index:1000;max-width:min(520px,calc(100vw - 8px));max-height:240px;overflow:auto;background:var(--surface2);border:1px solid var(--border);border-radius:var(--radius);box-shadow:0 8px 24px var(--shadow);font-size:12px}
+.db-fk-head{position:sticky;top:0;background:var(--surface2);padding:5px 10px;color:var(--muted);border-bottom:1px solid var(--border);font-size:11px}
+.db-fk-opt{padding:4px 10px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.db-fk-opt:hover,.db-fk-opt.active{background:var(--hover,rgba(127,127,127,.15))}
+.db-fk-opt.active{box-shadow:inset 2px 0 0 var(--ext-color)}
+.db-fk-note{padding:5px 10px;color:var(--muted);font-style:italic}
+.db-fk-hint{font-size:12px;color:var(--muted);min-height:1em;margin-top:3px}
+.db-fk-intro{margin:0 0 10px}
+.db-fk-cols{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:2px 12px}
