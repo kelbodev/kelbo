@@ -576,15 +576,46 @@ export default {
 
     function followNpm(proc) {
       closeStream?.(); closeStream = null;
-      following = { procId: proc.id, script: proc.script, projectId: proc.projectId };
+      following = { procId: proc.id, script: proc.script, projectId: proc.projectId, running: proc.running !== false };
       const output = ctx.ui.output;
       output.open(t('npmOutput.panel', { script: proc.script }));
-      closeStream = ctx.apiFor('npm').events(`/processes/${encodeURIComponent(proc.id)}/stream`, ({ type, data }) => {
+      npmActions();
+      const procId = proc.id;
+      closeStream = ctx.apiFor('npm').events(`/processes/${encodeURIComponent(procId)}/stream`, ({ type, data }) => {
         if (type === 'exit') {
           output.append(`\n${data?.removed ? t('npmOutput.removed') : t('npmOutput.exit', { code: String(data?.exitCode) })}`, 'sys');
           closeStream?.(); closeStream = null;
+          if (following?.procId === procId) { following.running = false; npmActions(); }
         } else output.append(data, type === 'stderr' ? 'err' : 'out');
       }, () => output.append(`\n${t('npmOutput.lost')}`, 'err'));
+    }
+
+    // Pulsanti dello script seguito nell'intestazione dell'output (API dell'estensione npm):
+    // riavvia e ferma mentre gira, avvia quando è finito o fermato
+    function npmActions() {
+      const f = following;
+      if (!f) return ctx.ui.output.actions?.([]);
+      ctx.ui.output.actions?.(f.running ? [
+        { icon: 'rotate-ccw', label: t('npmOutput.restart'), action: () => npmAct('restart', f) },
+        { icon: 'square', label: t('npmOutput.stop'), cls: 'btn-disconnect', action: () => npmAct('stop', f) },
+      ] : f.script.startsWith('update ') ? [] // npm update <pacchetto>: non è uno script
+        : [{ icon: 'play', label: t('npmOutput.start'), cls: 'btn-primary', action: () => npmAct('start', f) }]);
+    }
+    async function npmAct(kind, f) {
+      const npm = ctx.apiFor('npm');
+      try {
+        if (kind === 'stop') { await npm.del(`/processes/${encodeURIComponent(f.procId)}`); toast(t('npmOutput.stopped', { script: f.script }), 'success'); }
+        else if (kind === 'restart') {
+          await npm.post(`/processes/${encodeURIComponent(f.procId)}/restart`);
+          toast(t('npmOutput.restarted', { script: f.script }), 'success');
+          followNpm({ id: f.procId, script: f.script, projectId: f.projectId });
+        } else {
+          const r = await npm.post(`/projects/${encodeURIComponent(f.projectId)}/run`, { script: f.script });
+          toast(t('npmOutput.started', { script: f.script }), 'success');
+          followNpm({ id: r.id, script: f.script, projectId: f.projectId });
+        }
+      } catch (e) { toast(e.message, 'error'); }
+      refreshNpmOutput();
     }
 
     function unfollowNpm() {

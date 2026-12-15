@@ -392,5 +392,11 @@
   "errors.environment_invalid": "Invalid environment in section {id}: {env}",
   "errors.environment_not_found": "Environment not found: {id}",
   "errors.environment_label": "The name of the environment is required (60 characters at most)",
-  "errors.section_environments": "Invalid environments in section {id}"
+  "errors.section_environments": "Invalid environments in section {id}",
+  "npmOutput.start": "Start",
+  "npmOutput.restart": "Restart",
+  "npmOutput.stop": "Stop",
+  "npmOutput.started": "Started: {script}",
+  "npmOutput.restarted": "Restarted: {script}",
+  "npmOutput.stopped": "Stopped: {script}"
 }
