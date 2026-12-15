@@ -392,5 +392,11 @@
   "errors.environment_invalid": "Environment non valido nella sezione {id}: {env}",
   "errors.environment_not_found": "Environment non trovato: {id}",
   "errors.environment_label": "Il nome dell'environment è obbligatorio (massimo 60 caratteri)",
-  "errors.section_environments": "Environment della sezione {id} non validi"
+  "errors.section_environments": "Environment della sezione {id} non validi",
+  "npmOutput.start": "Avvia",
+  "npmOutput.restart": "Riavvia",
+  "npmOutput.stop": "Ferma",
+  "npmOutput.started": "Avviato: {script}",
+  "npmOutput.restarted": "Riavviato: {script}",
+  "npmOutput.stopped": "Fermato: {script}"
 }
