@@ -269,16 +269,39 @@ export default {
     // following: processo mostrato nel cassetto; resta anche a sezione nascosta, così al
     // ritorno lo stream riparte (con lo storico) invece di restare fermo
     let following = null;
+    // Script mostrato nel cassetto: i suoi pulsanti (ferma e riavvia mentre gira, avvia quando è
+    // finito) stanno nell'intestazione dell'output
+    let shown = null; // { procId, projectId, script, running }
+    function outputActions() {
+      if (!shown) return output.actions?.([]);
+      const { procId, projectId, script, running } = shown;
+      output.actions?.(running ? [
+        { icon: 'rotate-ccw', label: t('script.restart'), action: () => actions.restart(procId) },
+        { icon: 'square', label: t('script.stop'), cls: 'btn-disconnect', action: () => actions.stop(procId) },
+      ] : projectId && script && !script.startsWith('update ') // npm update <pacchetto>: non è uno script da riavviare
+        ? [{ icon: 'play', label: t('output.start'), cls: 'btn-npm', action: () => actions.run(projectId, script) }] : []);
+    }
+    // stato dello script mostrato dopo un aggiornamento della lista dei processi
+    function syncShown() {
+      if (!shown) return;
+      const pd = processes.find(x => x.id === shown.procId);
+      const running = !!pd?.running;
+      if (running !== shown.running) { shown.running = running; outputActions(); }
+    }
     function stream(procId, title) {
       closeStream?.();
       following = { procId, title };
       output.open(title);
+      const pd = processes.find(x => x.id === procId);
+      shown = { procId, projectId: pd?.projectId, script: pd?.script, running: pd ? !!pd.running : true };
+      outputActions();
       closeStream = ctx.api.events(`/processes/${encodeURIComponent(procId)}/stream`, ({ type, data }) => {
         if (type === 'exit') {
           const text = data?.removed ? t('stream.removed') : data?.ended ? t('stream.ended', { code: String(data.exitCode) }) : `[exit ${data?.exitCode}]`;
           output.append(`\n${text}`, 'sys');
           closeStream?.(); closeStream = null;
           following = null; // processo finito: l'output resta com'è
+          if (shown?.procId === procId) { shown.running = false; outputActions(); }
         }
         else output.append(data, type === 'stderr' ? 'err' : 'out');
       }, () => output.append('\n' + t('stream.lost'), 'err'));
@@ -286,6 +309,7 @@ export default {
 
     async function refreshAll() {
       await loadProcesses();
+      syncShown();
       renderProjects();
       if (ctx.isActive() && tab === 'scripts' && project()) await renderTab();
       else if (ctx.isActive()) renderHeader();

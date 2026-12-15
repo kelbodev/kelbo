@@ -93,5 +93,6 @@
     "one": "{count} npm script running ({names})",
     "other": "{count} npm scripts running ({names})"
   },
-  "addons.failed": "The add-on failed: {error}"
+  "addons.failed": "The add-on failed: {error}",
+  "output.start": "Start"
 }

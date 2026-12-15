@@ -349,6 +349,7 @@ window.Shell = (() => {
         <div class="sse-panel-header">
           <span class="sse-title" data-i18n="core.output.title"></span>
           <div style="display:flex;gap:8px;align-items:center">
+            <span class="sse-actions" data-sse="actions"></span>
             <button class="btn btn-ghost btn-sm" data-sse="clear" data-i18n-title="core.output.clear"><i data-icon="trash-2"></i></button>
             <button class="btn btn-ghost btn-sm" data-sse="close" data-i18n-aria-label="core.action.close"><i data-icon="x"></i></button>
           </div>
@@ -467,6 +468,7 @@ window.Shell = (() => {
       body: panel.querySelector('.sse-body'),
       title: panel.querySelector('.sse-title'),
       box: panel.querySelector('.sse-panel'),
+      actions: panel.querySelector('[data-sse="actions"]'),
     };
     // colori ANSI: uno stato per stdout e uno per stderr, che continua tra un pezzo e l'altro
     let ansi = { out: ansiState(), err: ansiState() };
@@ -474,7 +476,22 @@ window.Shell = (() => {
       open(title) {
         delete sse.title.dataset.i18n; // titolo scelto dall'estensione: il cambio di lingua non lo sovrascrive
         sse.title.textContent = title; sse.body.innerHTML = ''; sse.box.classList.add('open'); panel.classList.add('output-open');
+        sse.actions.replaceChildren(); // i pulsanti sono di quello che si mostrava: chi apre li rimette
         ansi = { out: ansiState(), err: ansiState() };
+      },
+      // Pulsanti dell'estensione nell'intestazione, prima di "Pulisci": [{ icon, label, title, cls, disabled, action }]
+      // (cls: classe del pulsante, es. btn-primary; senza, btn-ghost). [] li toglie
+      actions(list = []) {
+        sse.actions.replaceChildren(...list.map(a => {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = `btn btn-sm ${a.cls || 'btn-ghost'}`;
+          b.innerHTML = `${a.icon ? UI.iconOrText(a.icon) : ''}${a.icon && a.label ? ' ' : ''}${a.label ? esc(a.label) : ''}`;
+          if (a.title) { b.title = a.title; b.setAttribute('aria-label', a.title); }
+          b.disabled = !!a.disabled;
+          b.addEventListener('click', () => { try { a.action?.(); } catch (e) { console.error(e); } });
+          return b;
+        }));
       },
       append(text, cls = 'out') {
         const el = document.createElement('span');
