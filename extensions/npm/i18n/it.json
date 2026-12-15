@@ -93,5 +93,6 @@
     "one": "{count} script npm in esecuzione ({names})",
     "other": "{count} script npm in esecuzione ({names})"
   },
-  "addons.failed": "L'add-on non ha funzionato: {error}"
+  "addons.failed": "L'add-on non ha funzionato: {error}",
+  "output.start": "Avvia"
 }
