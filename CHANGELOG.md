@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [2.49.0] - 2026-12-15
+
 ### Added
 - **NPM 1.3:** the header of the output drawer has the buttons of the script shown: **Restart** and **Stop** while it runs, **Start** once it has ended or been stopped (not for `npm update <package>`).
 - Extensions: `ctx.ui.output.actions(list)` puts buttons of the extension in the output drawer header, before *Clear* (`{ icon, label, title, cls, disabled, action }`); `open()` removes them.
