@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [2.50.0] - 2026-12-15
+
 ### Added
 - **HTTP 1.4:** the npm script output shown in an HTTP section (project linked to the section) has the same buttons in the panel header as in the NPM section: **Restart** and **Stop** while the script runs, **Start** once it has ended or been stopped.
 
