@@ -6,10 +6,12 @@ const fs = require('fs');
 const path = require('path');
 
 const MAX_LOG_LINES = 500;
+const WIN = process.platform === 'win32';
 
 module.exports = function createNpm(ctx) {
   const { NPM_NAME_RE, KEY_RE } = ctx.lib.validate;
   const { getPortsForPgid } = ctx.lib.ports;
+  const { commandLine } = ctx.lib.system; // npm.cmd su Windows: node + npm-cli.js, senza shell
   const tunnels = ctx.require('tunnels'); // opzionale: tunnel SSH avviati insieme agli script
   const MAX_TUNNELS = 20;
 
@@ -68,7 +70,17 @@ module.exports = function createNpm(ctx) {
   // processo sostituito da un riavvio vengono ignorati: altrimenti la sua chiusura
   // segnerebbe come terminato il processo nuovo.
   function spawnNpm(pd, cwd, header = '') {
-    const proc = spawn('npm', pd.args, { cwd, env: { ...process.env }, detached: true, windowsHide: true });
+    let proc;
+    try {
+      const c = commandLine('npm', pd.args);
+      // su Windows niente process group: lo si ferma con taskkill /T
+      proc = spawn(c.command, c.args, { cwd, env: { ...process.env }, detached: !WIN, windowsHide: true, shell: c.shell });
+    } catch (err) {
+      pd.process = null; pd.pid = null; pd.running = false; pd.exitCode = null;
+      pd.startedAt = new Date().toISOString();
+      log(pd, `${header}$ npm ${pd.args.join(' ')}\n[error: ${err.message}]`);
+      return;
+    }
     pd.process = proc; pd.pid = proc.pid;
     pd.startedAt = new Date().toISOString();
     pd.running = true; pd.exitCode = null;
@@ -99,6 +111,12 @@ module.exports = function createNpm(ctx) {
   // force: SIGKILL invece di SIGTERM (processi che non rispondono)
   function killGroup(pd, force = false) {
     const signal = force ? 'SIGKILL' : 'SIGTERM';
+    if (WIN) {
+      // npm su Windows lascia figli (cmd.exe, ng serve…): taskkill /T chiude tutto l'albero
+      if (!pd.process || !pd.pid) return;
+      try { execFileSync('taskkill', ['/pid', String(pd.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true }); } catch { try { pd.process.kill(); } catch {} }
+      return;
+    }
     try {
       if (pd.process && pd.pid) process.kill(-pd.pid, signal);
     } catch {
@@ -240,7 +258,8 @@ module.exports = function createNpm(ctx) {
         const p = projectOr404(req);
         let out;
         try {
-          out = execFileSync('npm', ['outdated', '--json'], { cwd: p.path, encoding: 'utf8', timeout: 30000, stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
+          const c = commandLine('npm', ['outdated', '--json']);
+          out = execFileSync(c.command, c.args, { cwd: p.path, encoding: 'utf8', timeout: 30000, stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true, shell: c.shell });
         } catch (e) {
           out = e.stdout || '{}';
         }

@@ -6,6 +6,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [2.51.0] - 2026-12-21
+
+### Fixed
+- Windows: **NPM** scripts, `npm outdated`, the installation of extensions with dependencies and the npm step of the update from the interface failed because `npm` is a `.cmd` file that Node does not start without a shell (`ENOENT`, or `EINVAL` from Node 20.12). They now run `node npm-cli.js` directly, without going through `cmd.exe`; the PM2 restart after an update works the same way.
+- Windows: stopping an NPM script closes its whole process tree (`taskkill /T`), so a dev server started by the script doesn't keep the port busy.
+
+### Added
+- Extensions: `ctx.lib.system.commandLine(cmd, args)` gives the command line to start an npm-installed command (`npm`, `pm2`, `ng`…) on every system, on Windows without a shell.
+
 ## [2.50.1] - 2026-12-21
 
 ### Fixed

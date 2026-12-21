@@ -161,6 +161,13 @@ Only `handlers` is needed when the manifest declares routes (and `mcp` when it d
 
 Child processes (`spawn`, `execFile`, `spawnSync`…) are started with `windowsHide: true`: on Windows, when Kelbo runs without a console (under PM2), a command started without it opens a console window that flashes on screen.
 
+On Windows, commands installed by npm (`npm`, `pm2`, `ng`…) are `.cmd` shims, which Node does not start without a shell (`ENOENT`, or `EINVAL` from Node 20.12). `ctx.lib.system.commandLine(cmd, args)` reads the script the shim starts and returns `node <script> …args` without a shell; outside Windows, and for `.exe` files, it returns the command unchanged. A shim it can't read goes through the shell only when every argument is plain (letters, digits, `@./:=+,-`), otherwise it throws an error with code `EUNSAFEARG`. Available from Kelbo 2.51.
+
+```js
+const c = ctx.lib.system.commandLine('pm2', ['jlist']);
+const proc = spawn(c.command, c.args, { shell: c.shell, windowsHide: true });
+```
+
 `ctx` contains:
 
 | Member | Purpose |
@@ -175,7 +182,7 @@ Child processes (`spawn`, `execFile`, `spawnSync`…) are started with `windowsH
 | `ctx.lib.validate` | `KEY_RE`, `COLOR_RE`, `REMOTE_RE`, `ALIAS_RE`, `NPM_NAME_RE`, `PM2_TARGET_RE`, `isPort`, `isText`, `isValidBranchName`, `isValidCommitHash` |
 | `ctx.lib.config` | `ConfigError` (400 without a code; prefer `ctx.error.config`) and `pick(obj, fields)` |
 | `ctx.lib.errors` | `ApiError` (the class of `ctx.error`) and `errorBody(err)`, for handlers that build the response themselves |
-| `ctx.lib.system` | `hasCommand(cmd)`, `getTools()` (installed external tools) |
+| `ctx.lib.system` | `hasCommand(cmd)`, `getTools()` (installed external tools), `commandLine(cmd, args)` → `{ command, args, shell }` to pass to `spawn`/`execFile` (see below) |
 | `ctx.lib.ports` | `getPortsForPgid(pid)`: TCP ports listened on by a process group; `listListeningPorts()`: every listening TCP port of the machine with pid, process name, user and command line |
 | `ctx.log.info/warn/error(...)` | Console log prefixed with `[ext:<code>]` |
 | `ctx.dataDir()` | Folder of the extension's data on this computer (`~/.kelbo/data/<code>`, created on first call): for what doesn't belong in `config.json` — counters, caches — and isn't exported (Kelbo ≥ 2.17) |
