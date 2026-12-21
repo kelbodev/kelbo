@@ -304,7 +304,7 @@ export default {
           if (shown?.procId === procId) { shown.running = false; outputActions(); }
         }
         else output.append(data, type === 'stderr' ? 'err' : 'out');
-      }, () => output.append('\n' + t('stream.lost'), 'err'));
+      }, () => output.append('\n' + t('stream.lost'), 'err'), { reconnect: true });
     }
 
     async function refreshAll() {

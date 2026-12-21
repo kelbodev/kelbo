@@ -177,7 +177,7 @@ const proc = spawn(c.command, c.args, { shell: c.shell, windowsHide: true });
 | `ctx.config.update({ key: value, … })` | Writes several of the extension's keys in a single atomic save (e.g. data that must change together) |
 | `ctx.providers(capability)` | Implementations of a capability offered by the loaded extensions, read at the moment of the call (installs, switch-offs and hot reloads are followed): `[{ id, title, extension, impl }]`, `impl` being the provider's object; with the same `id` the first loaded wins (see *Providers*, Kelbo ≥ 2.29) |
 | `ctx.require(code)` | `services` of a dependency declared in the manifest (`null` if an optional dependency is missing) |
-| `ctx.sse(res)` | Opens an SSE response; returns `send(type, data)`, with `send.end()` to close it |
+| `ctx.sse(res)` | Opens an SSE response; returns `send(type, data, id)`, with `send.end()` to close it. A `: ping` comment every 15 s keeps idle streams open; `id` (optional, letters/digits/`._-`) becomes the event id, which a reconnecting `EventSource` sends back in the `Last-Event-ID` header so the handler can resume (Kelbo ≥ 2.52) |
 | `ctx.error(status, name, params, extra)` | Error with a translatable code (see *Errors*): `throw ctx.error(404, 'repo_not_found')`. `ctx.error.config(name, params)` for config validation (400), `ctx.error.send(res, status, name, params)` where throwing is not possible (callbacks), `ctx.error.message(name, params)` for the source-language text |
 | `ctx.lib.validate` | `KEY_RE`, `COLOR_RE`, `REMOTE_RE`, `ALIAS_RE`, `NPM_NAME_RE`, `PM2_TARGET_RE`, `isPort`, `isText`, `isValidBranchName`, `isValidCommitHash` |
 | `ctx.lib.config` | `ConfigError` (400 without a code; prefer `ctx.error.config`) and `pick(obj, fields)` |
@@ -443,7 +443,7 @@ export default {
 | `ctx.sidebar` | Sidebar element, shown while the extension is active (already contains `sidebar.html`) |
 | `ctx.api.get/post/put/del(path)` | JSON calls to `/api/ext/<code><path>`; errors become `Error` with the server message, plus `status` and `data` (the JSON body, e.g. `{ code }`) |
 | `ctx.api.stream(path, body, onEvent)` | POST answered with SSE (e.g. git actions); resolves with the `exit` code; a non-2xx answer throws with `status` and `data` |
-| `ctx.api.events(path, onEvent, onError)` | GET answered with SSE (`EventSource`); returns a function that closes it |
+| `ctx.api.events(path, onEvent, onError, opts)` | GET answered with SSE (`EventSource`); returns a function that closes it. `opts.reconnect: true` (Kelbo ≥ 2.52): a dropped connection is retried by the browser, sending the last event `id` as `Last-Event-ID`, and `onError` is called only when the server refuses it (e.g. 404); without it the stream closes at the first error |
 | `ctx.core` | Same client for `/api/core` (e.g. `ctx.core.get('/system')`) |
 | `ctx.apiFor(code)` | Same client for another extension's API, `stream` and `events` included (Kelbo ≥ 2.6; e.g. `ctx.apiFor('npm').events('/processes/<id>/stream', …)`) |
 | `ctx.hasExtension(code)` | Whether another extension is loaded (for features that rely on it) |
