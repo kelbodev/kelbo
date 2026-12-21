@@ -6,6 +6,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [2.52.0] - 2026-12-21
+
+### Fixed
+- **NPM / HTTP:** the output of an npm script no longer stops with *connection lost* when the connection to Kelbo drops for a moment (computer asleep, network change, antivirus or proxy closing idle connections): the browser reconnects by itself and the output continues from the last line received, without duplicates. *Connection lost* is shown only when the stream can't be resumed (the process no longer exists, e.g. after a restart of Kelbo).
+- **NPM:** lines written in the same millisecond as the previous ones were sometimes missing from the streamed output.
+
+### Added
+- Extensions: SSE streams opened with `ctx.sse(res)` send a `: ping` comment every 15 seconds, so idle streams stay open; `send(type, data, id)` gives the event an id that a reconnecting `EventSource` sends back in `Last-Event-ID`. `ctx.api.events(path, onEvent, onError, { reconnect: true })` lets the browser reconnect instead of closing the stream at the first error.
+
 ## [2.51.0] - 2026-12-21
 
 ### Fixed

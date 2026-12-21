@@ -587,7 +587,7 @@ export default {
           closeStream?.(); closeStream = null;
           if (following?.procId === procId) { following.running = false; npmActions(); }
         } else output.append(data, type === 'stderr' ? 'err' : 'out');
-      }, () => output.append(`\n${t('npmOutput.lost')}`, 'err'));
+      }, () => output.append(`\n${t('npmOutput.lost')}`, 'err'), { reconnect: true });
     }
 
     // Pulsanti dello script seguito nell'intestazione dell'output (API dell'estensione npm):

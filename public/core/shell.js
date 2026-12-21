@@ -449,11 +449,16 @@ window.Shell = (() => {
       return exit;
     };
 
-    // GET con risposta SSE (EventSource): restituisce una funzione per chiudere
-    api.events = (p, onEvent, onError) => {
+    // GET con risposta SSE (EventSource): restituisce una funzione per chiudere.
+    // { reconnect: true }: a una connessione caduta EventSource riprova da sé (con Last-Event-ID,
+    // se il server manda gli id) e onError arriva solo se il server rifiuta la riconnessione
+    api.events = (p, onEvent, onError, { reconnect = false } = {}) => {
       const es = new EventSource(api.url(p));
       es.onmessage = e => { try { onEvent(JSON.parse(e.data)); } catch {} };
-      es.onerror = () => { es.close(); onError?.(); };
+      es.onerror = () => {
+        if (reconnect && es.readyState === EventSource.CONNECTING) return;
+        es.close(); onError?.();
+      };
       return () => es.close();
     };
     return api;

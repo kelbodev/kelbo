@@ -44,6 +44,17 @@ test('esecuzione di uno script con log ed exit code', async () => {
   assert.equal(stream.events[0].type, 'history');
   assert.match(stream.events[0].data, /ciao-devdock/);
   assert.equal(stream.events.at(-1).type, 'exit');
+  // ogni evento di output porta l'id dell'ultima riga: riconnettendosi con Last-Event-ID
+  // si riceve solo il seguito (qui nulla, solo exit), con un id non valido di nuovo tutto lo storico
+  const lastId = [...stream.text.matchAll(/^id: (\d+)$/gm)].at(-1)?.[1];
+  assert.ok(lastId, 'id SSE presente');
+  const resumed = await srv.request('GET', `/api/ext/npm/processes/${r.json.id}/stream`, { headers: { 'Last-Event-ID': lastId } });
+  assert.deepEqual(resumed.events.map(e => e.type), ['exit']);
+  const fromStart = await srv.request('GET', `/api/ext/npm/processes/${r.json.id}/stream`, { headers: { 'Last-Event-ID': '0' } });
+  assert.equal(fromStart.events[0].type, 'stdout');
+  assert.match(fromStart.events[0].data, /ciao-devdock/);
+  const invalid = await srv.request('GET', `/api/ext/npm/processes/${r.json.id}/stream`, { headers: { 'Last-Event-ID': 'x' } });
+  assert.equal(invalid.events[0].type, 'history');
   assert.equal((await srv.request('DELETE', `/api/ext/npm/processes/${r.json.id}/dismiss`)).status, 200);
 });
 

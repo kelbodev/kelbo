@@ -62,7 +62,7 @@ module.exports = function createNpm(ctx) {
   // ---- processi tracciati ----
 
   function log(pd, text) {
-    pd.logs.push({ ts: Date.now(), text });
+    pd.logs.push({ ts: Date.now(), seq: (pd.seq = (pd.seq || 0) + 1), text });
     if (pd.logs.length > MAX_LOG_LINES) pd.logs.splice(0, pd.logs.length - MAX_LOG_LINES);
   }
 
@@ -366,21 +366,27 @@ module.exports = function createNpm(ctx) {
         res.json({ running: pd.running, exitCode: pd.exitCode, logs: pd.logs.slice(-200) });
       },
 
-      // Log in streaming: prima lo storico, poi le righe nuove ogni 100ms
+      // Log in streaming: prima lo storico, poi le righe nuove ogni 100ms. Ogni evento porta il
+      // numero dell'ultima riga (id SSE): riconnettendosi con Last-Event-ID si riceve solo il seguito
       processStream(req, res) {
         const pd = processOr404(req);
         const send = ctx.sse(res);
-        if (pd.logs.length) send('history', pd.logs.map(l => l.text).join(''));
+        const resume = /^\d{1,15}$/.test(req.get('Last-Event-ID') || '') ? Number(req.get('Last-Event-ID')) : null;
+        let lastSeq = resume ?? 0;
+        const flush = type => {
+          const fresh = pd.logs.filter(l => l.seq > lastSeq);
+          if (!fresh.length) return;
+          lastSeq = fresh[fresh.length - 1].seq;
+          send(type, fresh.map(l => l.text).join(''), lastSeq);
+        };
+        flush(resume == null ? 'history' : 'stdout');
         // exit: { exitCode } oppure { removed: true }; il testo lo compone il frontend
         if (!pd.running) { send('exit', { exitCode: pd.exitCode, ended: true }); send.end(); return; }
 
-        let lastTs = pd.logs.length ? pd.logs[pd.logs.length - 1].ts : Date.now();
         const timer = setInterval(() => {
-          const cur = processes.get(pd.id);
-          if (!cur) { clearInterval(timer); send('exit', { removed: true }); send.end(); return; }
-          const fresh = cur.logs.filter(l => l.ts > lastTs);
-          if (fresh.length) { send('stdout', fresh.map(l => l.text).join('')); lastTs = fresh[fresh.length - 1].ts; }
-          if (!cur.running) { clearInterval(timer); send('exit', { exitCode: cur.exitCode }); send.end(); }
+          if (processes.get(pd.id) !== pd) { clearInterval(timer); send('exit', { removed: true }); send.end(); return; }
+          flush('stdout');
+          if (!pd.running) { clearInterval(timer); send('exit', { exitCode: pd.exitCode }); send.end(); }
         }, 100);
         req.on('close', () => clearInterval(timer));
       },
