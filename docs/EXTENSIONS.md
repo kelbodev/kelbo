@@ -159,6 +159,8 @@ module.exports = function createGit(ctx) {
 
 Only `handlers` is needed when the manifest declares routes (and `mcp` when it declares MCP tools); everything else is optional.
 
+Child processes (`spawn`, `execFile`, `spawnSync`…) are started with `windowsHide: true`: on Windows, when Kelbo runs without a console (under PM2), a command started without it opens a console window that flashes on screen.
+
 `ctx` contains:
 
 | Member | Purpose |

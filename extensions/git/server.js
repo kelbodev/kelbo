@@ -10,7 +10,7 @@ module.exports = function createGit(ctx) {
 
   function gitExec(cwd, args, opts = {}) {
     return new Promise((resolve, reject) => {
-      const proc = spawn('git', args, { cwd, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' }, ...opts });
+      const proc = spawn('git', args, { cwd, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' }, windowsHide: true, ...opts });
       let out = '', err = '';
       proc.stdout && proc.stdout.on('data', d => out += d.toString());
       proc.stderr && proc.stderr.on('data', d => err += d.toString());
@@ -234,7 +234,7 @@ module.exports = function createGit(ctx) {
   function runStep(cwd, args, send) {
     return new Promise(resolve => {
       send('stdout', `$ git ${args.join(' ')}\n`);
-      const proc = spawn('git', args, { cwd, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } });
+      const proc = spawn('git', args, { cwd, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' }, windowsHide: true });
       proc.stdout.on('data', d => send('stdout', d.toString()));
       proc.stderr.on('data', d => send('stderr', d.toString()));
       proc.on('error', e => { send('error', { error: e.message }); resolve(1); });
@@ -308,7 +308,7 @@ module.exports = function createGit(ctx) {
   // ":3:" loro): null se non c'è (aggiunto o cancellato da un lato)
   async function stageText(cwd, stage, file) {
     const r = await new Promise(resolve => {
-      const proc = spawn('git', ['show', `:${stage}:${file}`], { cwd, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } });
+      const proc = spawn('git', ['show', `:${stage}:${file}`], { cwd, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' }, windowsHide: true });
       const chunks = [];
       let size = 0;
       proc.stdout.on('data', d => { size += d.length; if (size <= MAX_FILE) chunks.push(d); });

@@ -68,7 +68,7 @@ module.exports = function createNpm(ctx) {
   // processo sostituito da un riavvio vengono ignorati: altrimenti la sua chiusura
   // segnerebbe come terminato il processo nuovo.
   function spawnNpm(pd, cwd, header = '') {
-    const proc = spawn('npm', pd.args, { cwd, env: { ...process.env }, detached: true });
+    const proc = spawn('npm', pd.args, { cwd, env: { ...process.env }, detached: true, windowsHide: true });
     pd.process = proc; pd.pid = proc.pid;
     pd.startedAt = new Date().toISOString();
     pd.running = true; pd.exitCode = null;
@@ -240,7 +240,7 @@ module.exports = function createNpm(ctx) {
         const p = projectOr404(req);
         let out;
         try {
-          out = execFileSync('npm', ['outdated', '--json'], { cwd: p.path, encoding: 'utf8', timeout: 30000, stdio: ['ignore', 'pipe', 'ignore'] });
+          out = execFileSync('npm', ['outdated', '--json'], { cwd: p.path, encoding: 'utf8', timeout: 30000, stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
         } catch (e) {
           out = e.stdout || '{}';
         }
