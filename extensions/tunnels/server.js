@@ -213,7 +213,7 @@ module.exports = function createTunnels(ctx) {
     }
 
     const useAuto = hasCommand('autossh'); // ricontrollato a ogni avvio
-    const proc = useAuto ? spawn('autossh', ['-M', '0', ...td.sshArgs]) : spawn('ssh', td.sshArgs);
+    const proc = useAuto ? spawn('autossh', ['-M', '0', ...td.sshArgs], { windowsHide: true }) : spawn('ssh', td.sshArgs, { windowsHide: true });
     td.handle = { pid: proc.pid, stop: force => proc.kill(force ? 'SIGKILL' : 'SIGTERM') };
     td.pid = proc.pid;
     sysLog('log_connecting', { alias: td.alias, port: td.port, remote: td.remote, command: useAuto ? 'autossh' : 'ssh', pid: proc.pid });

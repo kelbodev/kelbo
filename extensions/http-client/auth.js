@@ -80,7 +80,7 @@ function openBrowser(url, container, browserPath) {
   }
   return new Promise(resolve => {
     try {
-      const child = spawn(cmd, args, { detached: true, stdio: 'ignore' });
+      const child = spawn(cmd, args, { detached: true, stdio: 'ignore', windowsHide: true });
       child.once('error', e => resolve({ ok: false, error: `${cmd}: ${e.code || e.message}` }));
       child.once('spawn', () => { child.unref(); resolve({ ok: true }); });
     } catch (e) { resolve({ ok: false, error: `${cmd}: ${e.message}` }); }

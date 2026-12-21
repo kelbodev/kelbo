@@ -6,6 +6,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [2.50.1] - 2026-12-21
+
+### Fixed
+- Windows: the commands Kelbo runs in the background (`git` status of the projects, `npm`, `ssh`, `where`, `netstat`, extension installs…) no longer open a console window that flashes on screen when Kelbo runs without a console, as under PM2. Every child process now starts with `windowsHide`; a test checks it for the core and the built-in extensions.
+
 ## [2.50.0] - 2026-12-15
 
 ### Added
