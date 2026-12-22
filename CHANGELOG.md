@@ -6,6 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [2.53.0] - 2026-12-22
+
+### Added
+- Extensions: **quick tools** and **value actions**. An extension registers a tool with `ctx.ui.tools.add({ id, icon, title, action })`: its button appears in the header of every output drawer, and other extensions can show the tools in their own toolbars (`ctx.ui.tools.list()`, `ui:quick-tools` document event). With `ctx.ui.values.add({ id, kind: 'number', icon, label, action })` the numbers written in the output drawers become clickable and go to the extension (a menu when several extensions want them); `ctx.ui.values.items(kind, value)` gives the menu items for numbers shown elsewhere. Both are removed when the extension is switched off or removed. The Calculator extension of the official catalog uses them.
+- **Database 1.3:** the toolbar shows the quick tools of the other extensions (e.g. the Calculator), and a right-click on a numeric cell of a table or a query result offers their actions on the number.
+
 ## [2.52.0] - 2026-12-21
 
 ### Fixed

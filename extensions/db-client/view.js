@@ -3100,6 +3100,40 @@ export default {
     }
     renderLimitOptions();
 
+    // Strumenti rapidi delle altre estensioni (es. la calcolatrice) nella barra, come
+    // nell'intestazione dell'output (Kelbo 2.53)
+    const quickAbort = new AbortController();
+    function renderQuickTools() {
+      const el = $(ctx.root, 'quick-tools');
+      if (!el || !ctx.ui.tools) return;
+      el.replaceChildren(...ctx.ui.tools.list().map(tool => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'btn btn-ghost btn-sm';
+        b.innerHTML = ctx.ui.iconOrText(tool.icon || '?');
+        if (tool.title) { b.title = tool.title; b.setAttribute('aria-label', tool.title); }
+        b.addEventListener('click', () => tool.run({ from: ctx.code }));
+        return b;
+      }));
+    }
+    renderQuickTools();
+    document.addEventListener('ui:quick-tools', renderQuickTools, { signal: quickAbort.signal });
+    // Numeri nelle celle: tasto destro → azioni sui valori delle altre estensioni
+    const NUMERIC_RE = /^-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?$/;
+    $(ctx.root, 'results').addEventListener('contextmenu', e => {
+      const td = e.target.closest('td[data-c]');
+      if (!td || td.querySelector('input, textarea') || !ctx.ui.values?.has('number')) return;
+      const data = td.closest('.db-result-table') ? lastResult : grid?.data;
+      const r = Number(td.parentElement?.dataset.r);
+      if (!data || !Number.isInteger(r)) return;
+      const v = shown(data, r, Number(td.dataset.c));
+      const text = v === null || v === undefined ? '' : String(v).trim();
+      if (!NUMERIC_RE.test(text)) return;
+      e.preventDefault();
+      ctx.ui.contextMenu(e.clientX, e.clientY, ctx.ui.values.items('number', text, { from: ctx.code }));
+    });
+
+    this.unmount = () => quickAbort.abort();
     this.show = loadVault;
     // aperta da un widget o dalla dashboard: { connection } la apre nella tab attiva
     // { newConnection: { type, suggestId, label, host, port, user, password, database, tunnel, projectId } }:
