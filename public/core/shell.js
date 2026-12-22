@@ -501,11 +501,33 @@ window.Shell = (() => {
           return () => { if (valueActions.delete(key)) quickChanged(); };
         },
         has: kind => [...valueActions.values()].some(a => a.kind === kind),
+        // numeri nel testo di root cliccabili come nell'output (se qualcuno li vuole); da
+        // richiamare dopo ogni ridisegno di root. Esclusi gli elementi con data-no-values
+        link(root, info = {}) {
+          if (!root || !valueActionsOf('number').length) return;
+          linkNumbers(root);
+          bindNumbers(root, { from: code, ...info });
+        },
         // voci per ctx.ui.contextMenu: [{ icon, label, action }]
-        items: (kind, value, info = {}) => [...valueActions.values()].filter(a => a.kind === kind)
-          .map(a => ({ icon: a.icon, label: a.label, action: () => safeCall(a.action, value, info) })),
+        items: (kind, value, info = {}) => valueItems(kind, value, info),
       },
     };
+  }
+  const valueActionsOf = kind => [...valueActions.values()].filter(a => a.kind === kind);
+  const valueItems = (kind, value, info) => valueActionsOf(kind)
+    .map(a => ({ icon: a.icon, label: a.label, action: () => safeCall(a.action, value, info) }));
+  // un clic su un numero marcato: l'azione se è una sola, altrimenti il menu
+  const boundRoots = new WeakSet();
+  function bindNumbers(root, info) {
+    if (boundRoots.has(root)) return;
+    boundRoots.add(root);
+    root.addEventListener('click', e => {
+      const num = e.target.closest('.out-num');
+      if (!num || !root.contains(num)) return;
+      const items = valueItems('number', num.textContent, info);
+      if (items.length === 1) items[0].action();
+      else if (items.length) contextMenu(e.clientX, e.clientY, items);
+    });
   }
   function dropQuick(code) {
     let changed = false;
@@ -518,7 +540,7 @@ window.Shell = (() => {
   const NUMBER_RE = /(?<![\w.:/#-])-?\d+(?:\.\d+)?(?=[a-zA-Z%]*(?![\w:/]|[.,-]\d))/g;
   function linkNumbers(root) {
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
-      acceptNode: n => (n.parentElement?.closest('a, .out-num') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT),
+      acceptNode: n => (n.parentElement?.closest('a, button, input, textarea, .out-num, [data-no-values]') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT),
     });
     const nodes = [];
     while (walker.nextNode()) nodes.push(walker.currentNode);
@@ -570,13 +592,7 @@ window.Shell = (() => {
     renderOutputTools(sse.tools, meta.code);
     entry.quickAbort = new AbortController();
     document.addEventListener('ui:quick-tools', () => renderOutputTools(sse.tools, meta.code), { signal: entry.quickAbort.signal });
-    sse.body.addEventListener('click', e => {
-      const num = e.target.closest('.out-num');
-      if (!num) return;
-      const items = quick.values.items('number', num.textContent, { from: meta.code });
-      if (items.length === 1) items[0].action();
-      else if (items.length) contextMenu(e.clientX, e.clientY, items);
-    });
+    bindNumbers(sse.body, { from: meta.code });
     // colori ANSI: uno stato per stdout e uno per stderr, che continua tra un pezzo e l'altro
     let ansi = { out: ansiState(), err: ansiState() };
     const output = {
