@@ -6,6 +6,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [2.54.0] - 2026-12-22
+
+### Added
+- Extensions: **add-ons of the core**. With `"frontend": { "panel": false }` an extension has an interface but no section: its module is mounted at startup, and its button in the right bar, header or tabs calls `launch(ctx, params)` of the module (e.g. to open a floating window) instead of opening an empty section. The Extensions panel tags it as *add-on*, not *component*. The Calculator of the official catalog is one.
+
 ## [2.53.0] - 2026-12-22
 
 ### Added

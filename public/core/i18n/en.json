@@ -405,7 +405,7 @@
   "core.offline.text": "The Kelbo server is not running at this address. Start it from the terminal (or with PM2, if you use it) and try again.",
   "core.offline.retry": "Try again",
   "core.ext.kind.addon": "add-on",
-  "core.ext.kindHint.addon": "Adds features inside another extension, at the points that extension offers (e.g. menu items or tabs of the Database)",
+  "core.ext.kindHint.addon": "Adds features inside another extension, at the points that extension offers (e.g. menu items or tabs of the Database), or inside Kelbo itself without a section of its own (e.g. buttons in the outputs)",
   "core.ext.kindPlural.addon": "Add-ons",
   "core.ext.addonOf": "Add-on of {host} ({range})",
   "core.ext.addonHost": {

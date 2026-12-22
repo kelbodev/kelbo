@@ -39,7 +39,7 @@ window.Shell = (() => {
     window.Extensions?.init();
 
     // preload: modulo montato subito (nascosto), per pill, badge e notifiche in background
-    await Promise.all([...exts.values()].filter(e => e.meta.frontend.preload).map(e => load(e).catch(() => {})));
+    await Promise.all([...exts.values()].filter(e => e.meta.frontend.preload || panelless(e.meta)).map(e => load(e).catch(() => {})));
   }
 
   const usable = meta => meta.state === 'ok' || meta.state === 'warning';
@@ -49,6 +49,7 @@ window.Shell = (() => {
     entry.tab = meta.position === 'header' ? createHeaderButton(meta)
       : meta.position === 'sidebar' ? createRailButton(meta)
       : createTab(meta, meta.position === 'tab-icon');
+    if (panelless(meta) && entry.tab) entry.tab.dataset.panelless = '';
     exts.set(meta.code, entry);
     return entry;
   }
@@ -98,7 +99,7 @@ window.Shell = (() => {
       const entry = addEntry(meta);
       if (entry.tab?.classList.contains('section-tab')) makeTabDraggable(entry.tab);
       if (entry.tab?.classList.contains('rail-btn')) makeRailDraggable(entry.tab);
-      if (meta.frontend.preload) load(entry).catch(() => {});
+      if (meta.frontend.preload || panelless(meta)) load(entry).catch(() => {});
     }
     applyTabOrder(savedTabOrder);
     applyRailOrder(savedRailOrder);
@@ -109,8 +110,15 @@ window.Shell = (() => {
   }
 
   // Prima estensione in ordine di tab (o della barra a destra): quella aperta all'avvio
+  // Estensione senza pannello (add-on del core, Kelbo 2.54): il suo pulsante chiama launch() del
+  // modulo, montato all'avvio, invece di aprire una sezione
+  const panelless = meta => meta.frontend?.panel === false;
+  async function launch(entry, params) {
+    try { await load(entry); entry.module?.launch?.(entry.ctx, params); } catch (e) { console.error(e); }
+  }
+
   function firstSection() {
-    const first = document.querySelector('.section-nav .section-tab') || document.querySelector('#rightRail .rail-btn');
+    const first = document.querySelector('.section-nav .section-tab:not([data-panelless])') || document.querySelector('#rightRail .rail-btn:not([data-panelless])');
     return first ? first.id.replace(/^ext-tab-/, '') : null;
   }
 
@@ -1106,6 +1114,7 @@ window.Shell = (() => {
   // Mostra l'estensione code (null = nessuna: torna a una sezione del core)
   async function activate(code) {
     if (active === code) return;
+    if (code && panelless(exts.get(code)?.meta || {})) return launch(exts.get(code));
     const prev = active && exts.get(active);
     if (prev) {
       prev.panel.style.display = 'none';
@@ -1134,6 +1143,7 @@ window.Shell = (() => {
   // focus(params, ctx) del modulo, se lo esporta, dopo il caricamento
   async function open(code, params) {
     if (!exts.has(code)) return;
+    if (panelless(exts.get(code).meta)) return launch(exts.get(code), params);
     await activate(code);
     const entry = exts.get(code);
     if (params && active === code) { try { await entry.loading; entry.module?.focus?.(params, entry.ctx); } catch (e) { console.error(e); } }
