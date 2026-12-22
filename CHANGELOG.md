@@ -6,6 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [2.57.0] - 2026-12-22
+
+### Added
+- **Clickable paths in the output**: an extension registers an action with `ctx.ui.values.add({ kind: 'path', … })` and the file paths in the output drawers become clickable, with their line and column (`src/app/app.component.ts:12:5 - error TS2322`, `/home/x/index.js:10:15`, `C:\x\a.cs(10,4)`); only paths with a folder or a line number. `ctx.ui.output.open(title, { project })` tells which project the output belongs to (`info.project` of the action), and the NPM section does it for its scripts. The *Editor* extension uses it to open the file at the line.
+- **Git**: *Open in the editor* on the changed files and in the diff, when the *Editor* extension is installed.
+
 ## [2.56.0] - 2026-12-22
 
 ### Added

@@ -250,5 +250,6 @@
   "errors.push_preset_not_found": "Profilo di push non trovato: {id}",
   "errors.push_presets_invalid": "Parametri di push non validi per il progetto {id}",
   "errors.push_remote_invalid": "Nome del remote non valido: {value}",
-  "errors.push_branch_invalid": "Nome del branch non valido: {value}"
+  "errors.push_branch_invalid": "Nome del branch non valido: {value}",
+  "editor.open": "Apri nell'editor"
 }

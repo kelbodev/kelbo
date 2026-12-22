@@ -372,6 +372,7 @@ export default {
           ${status.conflicts.includes(f.name)
             ? `<button class="git-file-act git-file-resolve" onclick="event.stopPropagation();Ext.git.resolve(${js(f.name)})" title="${esc(t('mergeEditor.open'))}">${ctx.ui.icon('git-merge')} ${esc(t('mergeEditor.short'))}</button>`
             : isDir ? '' : `<button class="git-file-act" onclick="event.stopPropagation();Ext.git.diff(${js(f.name)})" title="${esc(t('diff.open'))}">±</button>`}
+          ${!isDir && ctx.hasExtension('editor') && !f.xy.includes('D') ? `<button class="git-file-act" onclick="event.stopPropagation();Ext.git.edit(${js(f.name)})" title="${esc(t('editor.open'))}" aria-label="${esc(t('editor.open'))}">${ctx.ui.icon('file-code')}</button>` : ''}
         </div>`;
       }).join(''));
       toggle.innerHTML = `${ctx.ui.icon(status.files.every(f => selected.has(f.name)) ? 'square-check' : 'square')} ${esc(allLabel)}`;
@@ -806,7 +807,8 @@ export default {
         </div>
         <p class="git-muted git-d-legend">${esc(legend)}${d.truncated ? ` ${esc(t('diff.truncated'))}` : ''}</p>
         <div class="git-diff-wrap">${body}</div>`,
-        `<button class="btn btn-ghost" onclick="UI.closeModal()">${esc(t('core.action.close'))}</button>`);
+        `${!v.commit && ctx.hasExtension('editor') && !/D/.test(d.xy || '') ? `<button class="btn btn-ghost" onclick="Ext.git.edit(${js(d.file)})">${ctx.ui.icon('file-code')} ${esc(t('editor.open'))}</button>` : ''}
+         <button class="btn btn-ghost" onclick="UI.closeModal()">${esc(t('core.action.close'))}</button>`);
       document.getElementById('modal')?.classList.add('modal-wide', 'git-diff-modal');
     }
 
@@ -894,6 +896,13 @@ export default {
     const actions = {
       angular: () => ctx.open('angular-cli', { project: activeRepo }),
       diff: file => file && openDiff(file),
+      // file del repository nell'estensione Editor (percorso assoluto: lei trova il progetto)
+      edit(file) {
+        const r = repo();
+        if (!file || !r) return;
+        ctx.ui.closeModal();
+        ctx.open('editor', { file: `${r.path.replace(/[\\/]+$/, '')}/${file}` });
+      },
       // file precedente/successivo nella finestra del diff (modifiche attuali o file del commit)
       diffGo: file => file && openDiff(file, diffView?.commit || null),
       commitDiff: (hash, file) => drawerCommit?.hash === hash && openDiff(file, drawerCommit),

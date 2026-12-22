@@ -481,7 +481,7 @@ window.Shell = (() => {
   // valore (per ora i numeri: nell'output diventano cliccabili). Il core non sa cosa fanno.
   const quickTools = new Map();   // "<code>/<id>" → { key, code, id, icon, title, action }
   const valueActions = new Map(); // "<code>/<id>" → { key, code, id, kind, icon, label, action }
-  const VALUE_KINDS = new Set(['number']);
+  const VALUE_KINDS = new Set(['number', 'path']);
   const quickChanged = () => document.dispatchEvent(new CustomEvent('ui:quick-tools'));
   const safeCall = (fn, ...args) => { try { fn(...args); } catch (e) { console.error(e); } };
   const toolRun = tool => info => safeCall(tool.action, info || {});
@@ -500,7 +500,7 @@ window.Shell = (() => {
         list: () => [...quickTools.values()].map(x => ({ key: x.key, code: x.code, icon: x.icon, title: x.title, run: toolRun(x) })),
       },
       values: {
-        // { id, kind: 'number', icon, label, action(value, info) } → funzione che la toglie
+        // { id, kind: 'number'|'path', icon, label, action(value, info) } → funzione che la toglie
         add(a) {
           if (!VALUE_KINDS.has(a.kind)) throw new Error(`unsupported value kind: ${a.kind}`);
           const key = `${code}/${a.id}`;
@@ -512,8 +512,8 @@ window.Shell = (() => {
         // numeri nel testo di root cliccabili come nell'output (se qualcuno li vuole); da
         // richiamare dopo ogni ridisegno di root. Esclusi gli elementi con data-no-values
         link(root, info = {}) {
-          if (!root || !valueActionsOf('number').length) return;
-          linkNumbers(root);
+          if (!root || !valueActions.size) return;
+          linkValues(root);
           bindNumbers(root, { from: code, ...info });
         },
         // voci per ctx.ui.contextMenu: [{ icon, label, action }]
@@ -524,15 +524,16 @@ window.Shell = (() => {
   const valueActionsOf = kind => [...valueActions.values()].filter(a => a.kind === kind);
   const valueItems = (kind, value, info) => valueActionsOf(kind)
     .map(a => ({ icon: a.icon, label: a.label, action: () => safeCall(a.action, value, info) }));
-  // un clic su un numero marcato: l'azione se è una sola, altrimenti il menu
+  // un clic su un valore marcato: l'azione se è una sola, altrimenti il menu. info può cambiare
+  // nel tempo (il progetto dell'output aperto), quindi si legge al clic
   const boundRoots = new WeakSet();
   function bindNumbers(root, info) {
     if (boundRoots.has(root)) return;
     boundRoots.add(root);
     root.addEventListener('click', e => {
-      const num = e.target.closest('.out-num');
+      const num = e.target.closest('.out-num, .out-path');
       if (!num || !root.contains(num)) return;
-      const items = valueItems('number', num.textContent, info);
+      const items = valueItems(num.classList.contains('out-path') ? 'path' : 'number', num.textContent, { ...info });
       if (items.length === 1) items[0].action();
       else if (items.length) contextMenu(e.clientX, e.clientY, items);
     });
@@ -546,30 +547,45 @@ window.Shell = (() => {
   // Numeri nel testo dell'output: interi o decimali col punto, con segno e unità attaccata
   // (10ms, 200KB, 15%), non parti di versioni, indirizzi, date, orari, esadecimali o parole
   const NUMBER_RE = /(?<![\w.:/#-])-?\d+(?:\.\d+)?(?=[a-zA-Z%]*(?![\w:/]|[.,-]\d))/g;
-  function linkNumbers(root) {
+  // Percorsi di file nel testo dell'output, con riga e colonna se ci sono: src/app.ts:12:5,
+  // ./a/b.js:3, C:\\x\\y.cs(10,4), /home/x/y.php. Solo con una cartella o con la riga, così
+  // parole come node.js o e.g. restano testo; mai dentro gli indirizzi (già link)
+  const PATH_RE = /(?<![\w.@/\\:-])(?:[A-Za-z]:[\\/]|~?\/|\.{1,2}[\\/])?(?:[\w@.+-]+[\\/])*[\w@+-][\w@.+-]*\.[A-Za-z][\w]{0,9}(?::\d+(?::\d+)?|\(\d+,\s?\d+\))?(?![\w/\\])/g;
+  const isPathLike = s => /[\\/]/.test(s) || /(?::\d+|\(\d+,\s?\d+\))$/.test(s);
+  function linkMatches(root, re, cls, accept = () => true) {
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
-      acceptNode: n => (n.parentElement?.closest('a, button, input, textarea, .out-num, [data-no-values]') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT),
+      acceptNode: n => (n.parentElement?.closest('a, button, input, textarea, .out-num, .out-path, [data-no-values]') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT),
     });
     const nodes = [];
     while (walker.nextNode()) nodes.push(walker.currentNode);
     for (const node of nodes) {
       const text = node.nodeValue;
-      NUMBER_RE.lastIndex = 0;
-      if (!NUMBER_RE.test(text)) continue;
-      NUMBER_RE.lastIndex = 0;
+      re.lastIndex = 0;
+      if (!re.test(text)) continue;
+      re.lastIndex = 0;
       const frag = document.createDocumentFragment();
-      let last = 0, m;
-      while ((m = NUMBER_RE.exec(text))) {
+      let last = 0, m, found = false;
+      while ((m = re.exec(text))) {
+        if (!accept(m[0])) continue;
+        found = true;
         if (m.index > last) frag.appendChild(document.createTextNode(text.slice(last, m.index)));
         const span = document.createElement('span');
-        span.className = 'out-num';
+        span.className = cls;
         span.textContent = m[0];
         frag.appendChild(span);
         last = m.index + m[0].length;
       }
+      if (!found) continue;
       if (last < text.length) frag.appendChild(document.createTextNode(text.slice(last)));
       node.replaceWith(frag);
     }
+  }
+  const linkNumbers = root => linkMatches(root, NUMBER_RE, 'out-num');
+  const linkPaths = root => linkMatches(root, PATH_RE, 'out-path', isPathLike);
+  // prima i percorsi (i numeri di riga restano loro), poi i numeri; solo i tipi che qualcuno vuole
+  function linkValues(root) {
+    if (valueActionsOf('path').length) linkPaths(root);
+    if (valueActionsOf('number').length) linkNumbers(root);
   }
   function renderOutputTools(el, from) {
     el.replaceChildren(...[...quickTools.values()].map(tool => {
@@ -600,11 +616,15 @@ window.Shell = (() => {
     renderOutputTools(sse.tools, meta.code);
     entry.quickAbort = new AbortController();
     document.addEventListener('ui:quick-tools', () => renderOutputTools(sse.tools, meta.code), { signal: entry.quickAbort.signal });
-    bindNumbers(sse.body, { from: meta.code });
+    // da dove viene l'output: l'estensione e (se lo dice open) il progetto
+    const sseInfo = { from: meta.code };
+    bindNumbers(sse.body, sseInfo);
     // colori ANSI: uno stato per stdout e uno per stderr, che continua tra un pezzo e l'altro
     let ansi = { out: ansiState(), err: ansiState() };
     const output = {
-      open(title) {
+      // opts.project: il progetto dell'output (per i percorsi relativi cliccabili)
+      open(title, opts = {}) {
+        if (typeof opts.project === 'string' && opts.project) sseInfo.project = opts.project; else delete sseInfo.project;
         delete sse.title.dataset.i18n; // titolo scelto dall'estensione: il cambio di lingua non lo sovrascrive
         sse.title.textContent = title; sse.body.innerHTML = ''; sse.box.classList.add('open'); panel.classList.add('output-open');
         sse.actions.replaceChildren(); // i pulsanti sono di quello che si mostrava: chi apre li rimette
@@ -630,7 +650,7 @@ window.Shell = (() => {
         else {
           el.innerHTML = ansiToHtml(String(text), cls === 'err' ? ansi.err : ansi.out);
           if (cls === 'err') el.classList.add('ansi-stderr');
-          if (quick.values.has('number')) linkNumbers(el);
+          linkValues(el);
         }
         sse.body.appendChild(el);
         sse.body.scrollTop = sse.body.scrollHeight;

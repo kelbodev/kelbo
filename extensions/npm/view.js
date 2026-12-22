@@ -291,8 +291,9 @@ export default {
     function stream(procId, title) {
       closeStream?.();
       following = { procId, title };
-      output.open(title);
       const pd = processes.find(x => x.id === procId);
+      // il progetto dell'output: i percorsi relativi (src/app.ts:12:5) si aprono nel suo
+      output.open(title, { project: pd?.projectId });
       shown = { procId, projectId: pd?.projectId, script: pd?.script, running: pd ? !!pd.running : true };
       outputActions();
       closeStream = ctx.api.events(`/processes/${encodeURIComponent(procId)}/stream`, ({ type, data }) => {

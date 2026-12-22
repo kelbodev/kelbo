@@ -342,8 +342,9 @@
   .sse-actions:empty{display:none}
   .sse-tools:not(:empty){padding-inline-start:6px;border-inline-start:1px solid var(--border)}
   /* numeri dell'output cliccabili (azioni sui valori delle estensioni, es. la calcolatrice) */
-  .out-num{cursor:pointer;border-radius:2px}
-  .out-num:hover{text-decoration:underline dotted;background:color-mix(in srgb,var(--accent,#388bfd) 18%,transparent)}
+  .out-num,.out-path{cursor:pointer;border-radius:2px}
+  .out-path{text-decoration:underline dotted;text-underline-offset:2px}
+  .out-num:hover,.out-path:hover{text-decoration:underline dotted;background:color-mix(in srgb,var(--accent,#388bfd) 18%,transparent)}
   .sse-body{overflow-y:auto;flex:1;padding:8px 14px;font-family:var(--font);font-size:11.5px;line-height:1.65;white-space:pre-wrap;word-break:break-all;color:var(--terminal-text)}
 
   /* ================================================================
