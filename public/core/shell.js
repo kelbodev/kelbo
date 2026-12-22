@@ -61,6 +61,8 @@ window.Shell = (() => {
     if (active === code) { try { entry.module?.hide?.(entry.ctx); } catch (e) { console.error(e); } active = null; }
     deactivateAddons(entry);
     try { entry.module?.unmount?.(entry.ctx); } catch (e) { console.error(e); }
+    dropQuick(code);
+    entry.quickAbort?.abort();
     entry.tab?.remove();
     entry.panel.remove();
     entry.sidebar.remove();
@@ -350,6 +352,7 @@ window.Shell = (() => {
           <span class="sse-title" data-i18n="core.output.title"></span>
           <div style="display:flex;gap:8px;align-items:center">
             <span class="sse-actions" data-sse="actions"></span>
+            <span class="sse-actions sse-tools" data-sse="tools"></span>
             <button class="btn btn-ghost btn-sm" data-sse="clear" data-i18n-title="core.output.clear"><i data-icon="trash-2"></i></button>
             <button class="btn btn-ghost btn-sm" data-sse="close" data-i18n-aria-label="core.action.close"><i data-icon="x"></i></button>
           </div>
@@ -464,17 +467,132 @@ window.Shell = (() => {
     return api;
   }
 
+  // ---- strumenti rapidi e azioni sui valori (Kelbo 2.53) ----
+  // Un'estensione registra strumenti (pulsanti che il core mette nell'intestazione di ogni
+  // output e che le altre estensioni possono mostrare nelle loro barre) e azioni su un tipo di
+  // valore (per ora i numeri: nell'output diventano cliccabili). Il core non sa cosa fanno.
+  const quickTools = new Map();   // "<code>/<id>" → { key, code, id, icon, title, action }
+  const valueActions = new Map(); // "<code>/<id>" → { key, code, id, kind, icon, label, action }
+  const VALUE_KINDS = new Set(['number']);
+  const quickChanged = () => document.dispatchEvent(new CustomEvent('ui:quick-tools'));
+  const safeCall = (fn, ...args) => { try { fn(...args); } catch (e) { console.error(e); } };
+  const toolRun = tool => info => safeCall(tool.action, info || {});
+
+  function quickApi(code) {
+    return {
+      tools: {
+        // { id, icon, title, action(info) } → funzione che lo toglie
+        add(tool) {
+          const key = `${code}/${tool.id}`;
+          quickTools.set(key, { key, code, id: tool.id, icon: tool.icon, title: tool.title, action: tool.action });
+          quickChanged();
+          return () => { if (quickTools.delete(key)) quickChanged(); };
+        },
+        // strumenti di tutte le estensioni: [{ key, code, icon, title, run(info) }]
+        list: () => [...quickTools.values()].map(x => ({ key: x.key, code: x.code, icon: x.icon, title: x.title, run: toolRun(x) })),
+      },
+      values: {
+        // { id, kind: 'number', icon, label, action(value, info) } → funzione che la toglie
+        add(a) {
+          if (!VALUE_KINDS.has(a.kind)) throw new Error(`unsupported value kind: ${a.kind}`);
+          const key = `${code}/${a.id}`;
+          valueActions.set(key, { key, code, id: a.id, kind: a.kind, icon: a.icon, label: a.label, action: a.action });
+          quickChanged();
+          return () => { if (valueActions.delete(key)) quickChanged(); };
+        },
+        has: kind => [...valueActions.values()].some(a => a.kind === kind),
+        // numeri nel testo di root cliccabili come nell'output (se qualcuno li vuole); da
+        // richiamare dopo ogni ridisegno di root. Esclusi gli elementi con data-no-values
+        link(root, info = {}) {
+          if (!root || !valueActionsOf('number').length) return;
+          linkNumbers(root);
+          bindNumbers(root, { from: code, ...info });
+        },
+        // voci per ctx.ui.contextMenu: [{ icon, label, action }]
+        items: (kind, value, info = {}) => valueItems(kind, value, info),
+      },
+    };
+  }
+  const valueActionsOf = kind => [...valueActions.values()].filter(a => a.kind === kind);
+  const valueItems = (kind, value, info) => valueActionsOf(kind)
+    .map(a => ({ icon: a.icon, label: a.label, action: () => safeCall(a.action, value, info) }));
+  // un clic su un numero marcato: l'azione se è una sola, altrimenti il menu
+  const boundRoots = new WeakSet();
+  function bindNumbers(root, info) {
+    if (boundRoots.has(root)) return;
+    boundRoots.add(root);
+    root.addEventListener('click', e => {
+      const num = e.target.closest('.out-num');
+      if (!num || !root.contains(num)) return;
+      const items = valueItems('number', num.textContent, info);
+      if (items.length === 1) items[0].action();
+      else if (items.length) contextMenu(e.clientX, e.clientY, items);
+    });
+  }
+  function dropQuick(code) {
+    let changed = false;
+    for (const m of [quickTools, valueActions]) for (const [k, v] of m) if (v.code === code) { m.delete(k); changed = true; }
+    if (changed) quickChanged();
+  }
+
+  // Numeri nel testo dell'output: interi o decimali col punto, con segno e unità attaccata
+  // (10ms, 200KB, 15%), non parti di versioni, indirizzi, date, orari, esadecimali o parole
+  const NUMBER_RE = /(?<![\w.:/#-])-?\d+(?:\.\d+)?(?=[a-zA-Z%]*(?![\w:/]|[.,-]\d))/g;
+  function linkNumbers(root) {
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+      acceptNode: n => (n.parentElement?.closest('a, button, input, textarea, .out-num, [data-no-values]') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT),
+    });
+    const nodes = [];
+    while (walker.nextNode()) nodes.push(walker.currentNode);
+    for (const node of nodes) {
+      const text = node.nodeValue;
+      NUMBER_RE.lastIndex = 0;
+      if (!NUMBER_RE.test(text)) continue;
+      NUMBER_RE.lastIndex = 0;
+      const frag = document.createDocumentFragment();
+      let last = 0, m;
+      while ((m = NUMBER_RE.exec(text))) {
+        if (m.index > last) frag.appendChild(document.createTextNode(text.slice(last, m.index)));
+        const span = document.createElement('span');
+        span.className = 'out-num';
+        span.textContent = m[0];
+        frag.appendChild(span);
+        last = m.index + m[0].length;
+      }
+      if (last < text.length) frag.appendChild(document.createTextNode(text.slice(last)));
+      node.replaceWith(frag);
+    }
+  }
+  function renderOutputTools(el, from) {
+    el.replaceChildren(...[...quickTools.values()].map(tool => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'btn btn-ghost btn-sm';
+      b.innerHTML = tool.icon ? UI.iconOrText(tool.icon) : esc(tool.title || tool.id);
+      if (tool.title) { b.title = tool.title; b.setAttribute('aria-label', tool.title); }
+      b.addEventListener('click', () => toolRun(tool)({ from }));
+      return b;
+    }));
+  }
+
   // ---- contesto per i moduli frontend ----
   function makeContext(entry) {
     const { meta, panel, sidebar } = entry;
     const api = withStreams(apiClient(`/api/ext/${meta.code}`));
+    const quick = quickApi(meta.code);
 
     const sse = {
       body: panel.querySelector('.sse-body'),
       title: panel.querySelector('.sse-title'),
       box: panel.querySelector('.sse-panel'),
       actions: panel.querySelector('[data-sse="actions"]'),
+      tools: panel.querySelector('[data-sse="tools"]'),
     };
+    // strumenti rapidi delle estensioni nell'intestazione; numeri cliccabili se qualcuno li vuole
+    renderOutputTools(sse.tools, meta.code);
+    entry.quickAbort = new AbortController();
+    document.addEventListener('ui:quick-tools', () => renderOutputTools(sse.tools, meta.code), { signal: entry.quickAbort.signal });
+    bindNumbers(sse.body, { from: meta.code });
     // colori ANSI: uno stato per stdout e uno per stderr, che continua tra un pezzo e l'altro
     let ansi = { out: ansiState(), err: ansiState() };
     const output = {
@@ -501,7 +619,11 @@ window.Shell = (() => {
       append(text, cls = 'out') {
         const el = document.createElement('span');
         if (cls === 'sys') { el.className = 'ansi-sys'; el.textContent = text; }
-        else { el.innerHTML = ansiToHtml(String(text), cls === 'err' ? ansi.err : ansi.out); if (cls === 'err') el.classList.add('ansi-stderr'); }
+        else {
+          el.innerHTML = ansiToHtml(String(text), cls === 'err' ? ansi.err : ansi.out);
+          if (cls === 'err') el.classList.add('ansi-stderr');
+          if (quick.values.has('number')) linkNumbers(el);
+        }
         sse.body.appendChild(el);
         sse.body.scrollTop = sse.body.scrollHeight;
       },
@@ -529,7 +651,7 @@ window.Shell = (() => {
         pick,
         apply: (root) => window.I18n.apply(root, meta.code),
       },
-      ui: { esc, js, cssColor, extColor: UI.extColor, ansiToHtml, ansiState, toast, ...UI.modalFor(meta.code), patch: UI.patch, output, formatUptime, toolNotice, notify, contextMenu, t, fmt, errorText: window.I18n.errorText, icon: UI.icon, iconOrText: UI.iconOrText, badgeHtml: UI.badgeHtml, json: window.JsonView },
+      ui: { esc, js, cssColor, extColor: UI.extColor, ansiToHtml, ansiState, toast, ...UI.modalFor(meta.code), ...quick, patch: UI.patch, output, formatUptime, toolNotice, notify, contextMenu, t, fmt, errorText: window.I18n.errorText, icon: UI.icon, iconOrText: UI.iconOrText, badgeHtml: UI.badgeHtml, json: window.JsonView },
       bus: {
         on(name, fn) { const h = e => fn(e.detail); bus.addEventListener(name, h); return () => bus.removeEventListener(name, h); },
         emit(name, detail) { bus.dispatchEvent(new CustomEvent(name, { detail })); },
@@ -623,7 +745,7 @@ window.Shell = (() => {
       core: apiClient('/api/core'),
       t: window.I18n.scoped(meta.code),
       i18n: { get lang() { return window.I18n.lang; }, pick, apply: root => window.I18n.apply(root, meta.code) },
-      ui: { esc, js, cssColor, extColor: UI.extColor, ansiToHtml, ansiState, toast, ...UI.modalFor(meta.code), patch: UI.patch, formatUptime, toolNotice, notify, contextMenu, t, fmt, errorText: window.I18n.errorText, icon: UI.icon, iconOrText: UI.iconOrText, badgeHtml: UI.badgeHtml, json: window.JsonView },
+      ui: { esc, js, cssColor, extColor: UI.extColor, ansiToHtml, ansiState, toast, ...UI.modalFor(meta.code), ...quickApi(meta.code), patch: UI.patch, formatUptime, toolNotice, notify, contextMenu, t, fmt, errorText: window.I18n.errorText, icon: UI.icon, iconOrText: UI.iconOrText, badgeHtml: UI.badgeHtml, json: window.JsonView },
       bus: {
         on(name, fn) { const h = e => fn(e.detail); bus.addEventListener(name, h); return () => bus.removeEventListener(name, h); },
         emit(name, detail) { bus.dispatchEvent(new CustomEvent(name, { detail })); },
@@ -1062,7 +1184,7 @@ window.Shell = (() => {
       core: apiClient('/api/core'),
       t: window.I18n.scoped(meta.code),
       i18n: { get lang() { return window.I18n.lang; }, pick, apply: root => window.I18n.apply(root, meta.code) },
-      ui: { esc, js, cssColor, extColor: UI.extColor, ansiToHtml, ansiState, toast, ...UI.modalFor(meta.code), patch: UI.patch, formatUptime, toolNotice, notify, contextMenu, t, fmt, errorText: window.I18n.errorText, icon: UI.icon, iconOrText: UI.iconOrText, badgeHtml: UI.badgeHtml, json: window.JsonView },
+      ui: { esc, js, cssColor, extColor: UI.extColor, ansiToHtml, ansiState, toast, ...UI.modalFor(meta.code), ...quickApi(meta.code), patch: UI.patch, formatUptime, toolNotice, notify, contextMenu, t, fmt, errorText: window.I18n.errorText, icon: UI.icon, iconOrText: UI.iconOrText, badgeHtml: UI.badgeHtml, json: window.JsonView },
       bus: {
         on(name, fn) { const h = e => fn(e.detail); bus.addEventListener(name, h); return () => bus.removeEventListener(name, h); },
         emit(name, detail) { bus.dispatchEvent(new CustomEvent(name, { detail })); },

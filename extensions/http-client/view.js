@@ -841,7 +841,7 @@ export default {
         body = tree ? `<div class="jv-scope hc-resp-scope">${ctx.ui.json.tools()}<div class="hc-resp-body hc-json">${tree}</div></div>`
           : `<pre class="hc-resp-body ${r.json ? 'hc-json' : ''}">${r.json ? ctx.ui.json.highlight(text) : esc(text)}</pre>`;
       }
-      el.innerHTML = `<div class="hc-resp-meta">
+      el.innerHTML = `<div class="hc-resp-meta" data-no-values>
           <span class="hc-status ${statusClass(r.status)}">${esc(r.status)} ${esc(r.statusText)}</span>
           <span>${esc(t('response.time', { ms: fmt.number(Math.round(r.ms)) }))}</span>
           <span>${esc(fmt.bytes(r.size))}</span>
@@ -858,6 +858,8 @@ export default {
           </div>
         </div>
         ${respTab === 'body' ? body : `<table class="data-table hc-resp-headers"><tbody>${r.headers.map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join('')}</tbody></table>`}`;
+      // numeri della risposta cliccabili per le altre estensioni (es. la calcolatrice), Kelbo 2.53
+      ctx.ui.values?.link(el);
     }
 
     // JSON già formattato → HTML colorato (chiavi, stringhe, numeri, letterali)
