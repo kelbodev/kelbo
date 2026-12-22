@@ -6,6 +6,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [2.56.0] - 2026-12-22
+
+### Added
+- **Git**: another extension can open the diff of a file with `ctx.open('git', { project, file })`, `file` being a path relative to the project folder (also when the project is a subfolder of the repository); a file without changes is reported with a message. The *Editor* extension uses it for its *Diff* button.
+
 ## [2.55.0] - 2026-12-22
 
 ### Changed
