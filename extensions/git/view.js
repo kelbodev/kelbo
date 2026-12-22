@@ -1045,13 +1045,23 @@ export default {
     };
     this.hide = () => { clearInterval(timer); timer = null; closeBranchPop(); };
     this.refresh = async () => { await loadRepos(); renderRepo(); if (activeRepo) await reload(); };
-    // aperta da un widget o dalla dashboard: { project } sceglie il repository del progetto
+    // aperta da un widget, dalla dashboard o da un'altra estensione: { project } sceglie il
+    // repository del progetto; { project, file } apre anche il diff del file (percorso nel progetto)
     this.focus = async params => {
       if (!params?.project) return;
       await loadRepos();
       const p = ctx.projects && (await ctx.projects.load()).projects.find(x => x.id === params.project);
-      const r = repos.find(x => x.id === params.project) || (p && repos.find(x => p.path === x.path || p.path.startsWith(x.path + '/')));
-      if (r && r.id !== activeRepo) await actions.select(r.id);
+      const sep = s => s.replace(/\\/g, '/');
+      const r = repos.find(x => x.id === params.project) || (p && repos.find(x => sep(p.path) === sep(x.path) || sep(p.path).startsWith(sep(x.path) + '/')));
+      if (!r) return;
+      if (r.id !== activeRepo) await actions.select(r.id);
+      if (typeof params.file !== 'string' || !params.file) return;
+      // percorso nel progetto → percorso nel repository (il progetto può esserne una sottocartella)
+      const prefix = p && sep(p.path) !== sep(r.path) ? `${sep(p.path).slice(sep(r.path).length + 1)}/` : '';
+      const name = prefix + params.file;
+      if (!status) await loadStatus();
+      if ((status?.files || []).some(f => f.name === name)) await openDiff(name);
+      else toast(t('errors.file_not_changed', { file: params.file }), 'info');
     };
     this.languageChanged = () => { closeBranchPop(); renderRepos(); renderHeader(); renderFiles(); if (activeRepo) loadLog(); };
   },
