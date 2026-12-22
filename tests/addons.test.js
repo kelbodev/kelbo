@@ -78,6 +78,10 @@ test('manifest: addon e addonPoints validati, host come dipendenza obbligatoria,
   assert.deepEqual(opt.dependencies, []);
   assert.equal(opt.addon.optional, true);
   assert.deepEqual(extensionKinds(opt), ['component', 'addon']);
+  // interfaccia senza pannello: add-on del core, non componente
+  const core = validateManifest(manifest('c', { position: 'sidebar', frontend: { js: 'view.js', panel: false } }), 'c');
+  assert.deepEqual(extensionKinds(core), ['addon']);
+  assert.throws(() => validateManifest(manifest('c', { frontend: { js: 'view.js', panel: 'no' } }), 'c'), /frontend\.panel/);
   assert.throws(() => validateManifest(manifest('h', { addonPoints: [{ id: 'a' }, { id: 'a' }] }), 'h'), /duplicato/);
   assert.throws(() => validateManifest(manifest('h', { addonPoints: [{ id: 'A b' }] }), 'h'), /addonPoints/);
 });

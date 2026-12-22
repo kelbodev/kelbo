@@ -102,6 +102,7 @@ Only `setting.json` is mandatory: an extension can be frontend-only (`swagger`, 
 | `provides` | no | Implementations the extension offers to other extensions: `[{ capability, id, title, handler }]`; `handler` names an object in `instance.providers` of the backend (see *Providers*, Kelbo ≥ 2.29) |
 | `addonPoints` | no | The extension accepts **add-ons** at these points: `[{ id, description? }]` (see *Add-ons*, Kelbo ≥ 2.38) |
 | `addon` | no | The extension is an **add-on** of another one: `{ host, version, js?, css?, points?, optional? }`, or of several: a list of those, one per host (Kelbo ≥ 2.45) — the host's code, the host versions it works with (an npm range on the host's `version`), the module and stylesheet loaded inside the host, the host points it uses; `optional: true` when the extension also works without the host (see *Add-ons*, Kelbo ≥ 2.38, `optional` ≥ 2.39) |
+| `frontend.panel` | no | `false`: the extension has no panel of its own (Kelbo ≥ 2.54) — an **add-on of the core** that works inside the rest of the interface (e.g. through `ctx.ui.tools` and `ctx.ui.values`). The module is mounted at startup, `view.html` and `sidebar.html` are not used, and its button (in the `position` chosen) or `ctx.open(code, params)` from another extension calls `launch(ctx, params)` of the module instead of opening a section; it is never the section opened at startup. Kinds: `addon`, not `component` |
 | `frontend.preload` | no | `true`: the module is mounted at startup (hidden) instead of on first open — for extensions that keep header pills, badges or notifications up to date in the background |
 
 ### Loading and states
@@ -595,7 +596,7 @@ The Extensions panel and the catalog tag every extension with its kinds, derived
 | `component` | it has an interface (`frontend.js`) |
 | `provider` | it declares `provides` |
 | `theme` | it declares `themes` |
-| `addon` | it declares `addon` (it extends another extension) |
+| `addon` | it declares `addon` (it extends another extension), or it has an interface without a panel (`frontend.panel: false`: it extends Kelbo itself, Kelbo ≥ 2.54) |
 
 `GET /api/core/extensions` reports them in `kinds`; catalogs list them for each entry (`kinds`, written by the catalog script of kelbo-extensions with `extensionKinds(manifest)` of the test kit).
 
