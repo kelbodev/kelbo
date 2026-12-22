@@ -250,5 +250,6 @@
   "errors.push_preset_not_found": "Push profile not found: {id}",
   "errors.push_presets_invalid": "Invalid push parameters for project {id}",
   "errors.push_remote_invalid": "Invalid remote name: {value}",
-  "errors.push_branch_invalid": "Invalid branch name: {value}"
+  "errors.push_branch_invalid": "Invalid branch name: {value}",
+  "editor.open": "Open in the editor"
 }
