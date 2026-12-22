@@ -123,6 +123,7 @@
   .ext-switch input:checked+span::before{transform:translateX(14px)}
   [dir=rtl] .ext-switch input:checked+span::before{transform:translateX(-14px)}
   .ext-foot{display:flex;justify-content:space-between;align-items:center;gap:8px}
+  .ext-show-all{align-self:center;margin:4px auto 0;display:flex}
   .ext-search{display:flex;gap:6px}
   .ext-kinds{display:flex;gap:4px;flex-wrap:wrap}
   .ext-kind-btn{background:var(--surface);border:1px solid var(--border);color:var(--muted);font-size:11px;padding:2px 10px;border-radius:12px;cursor:pointer}

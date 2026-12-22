@@ -6,6 +6,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [2.55.0] - 2026-12-22
+
+### Changed
+- **Extensions panel:** *Check for updates* is also at the top of the *Installed* tab, and the tab first lists only the extensions to update (or that failed to start), with *Show all* for the full list; when there is nothing to do it says so. The *Catalog* tab first lists only the extensions to install or update, with *Show all* for the ones already installed; a search always looks in the whole catalog.
+
 ## [2.54.0] - 2026-12-22
 
 ### Added

@@ -13,6 +13,14 @@ window.Extensions = (() => {
   let tab = 'installed';
   let search = '';
   let kind = ''; // filtro per tipo: '' tutti, component, provider, theme, addon
+  // Installate: prima solo quelle da aggiornare (o con un problema); Catalogo: prima solo quelle
+  // da installare o aggiornare. "Mostra tutte" apre l'elenco completo, ricordato finché la pagina resta aperta
+  const showAll = { installed: false, catalog: false };
+  const needsAction = e => !!(e.update?.available || e.update?.moved || e.state === 'disabled');
+  const showAllButton = (which, shown, total) => total > shown
+    ? `<button class="btn btn-ghost btn-sm ext-show-all" onclick="Extensions.showAll(${js(which)}, true)">${esc(t('core.ext.showAll', { count: fmt.number(total) }))}</button>`
+    : '';
+  const showLessButton = which => `<button class="btn btn-ghost btn-sm ext-show-all" onclick="Extensions.showAll(${js(which)}, false)">${esc(t(`core.ext.showLess.${which}`))}</button>`;
   const KINDS = ['component', 'provider', 'theme', 'addon'];
   // add-on: di quale estensione (con le versioni compatibili); host: quanti punti offre
   const hostName = code => { const h = data?.extensions.find(x => x.code === code); return h ? pick(h.name) : code; };
@@ -122,24 +130,38 @@ window.Extensions = (() => {
         </div>
       </div>`;
     };
+    const checkBar = `<div class="ext-foot">
+        <span class="ext-muted">${esc(data.updatesCheckedAt ? t('core.ext.checkedAt', { when: fmt.relative(data.updatesCheckedAt) }) : t('core.ext.neverChecked'))}</span>
+        <button class="btn btn-ghost btn-sm" onclick="Extensions.checkUpdates()" ${busy ? 'disabled' : ''}>${UI.icon('refresh-cw')} ${esc(t('core.ext.checkUpdates'))}</button>
+      </div>`;
+    const pendingHtml = data.pending.length ? `<div class="ext-section"><h4>${esc(t('core.ext.pendingTitle'))}</h4><p class="ext-muted">${esc(t('core.ext.pendingHint'))}</p>
+        ${data.pending.map(p => `<div class="ext-row"><div class="ext-icon">${UI.icon('download')}</div><div class="ext-info"><div class="ext-name">${esc(p.code)}</div>
+          <div class="ext-muted ext-source">${esc(p.repo)}${p.path ? ` · ${esc(p.path)}` : ''}${p.tag ? ` @ ${esc(p.tag)}` : ''}</div></div>
+          <div class="ext-actions"><button class="btn btn-primary btn-sm" onclick="Extensions.previewPending(${js(p.code)})">${esc(t('core.ext.install'))}</button></div></div>`).join('')}</div>` : '';
+    if (!showAll.installed) {
+      const todo = data.extensions.filter(needsAction);
+      return `
+      ${checkBar}
+      ${window.SelfUpdate?.sectionHtml() || ''}
+      ${pendingHtml}
+      <div class="ext-section"><h4>${esc(t('core.ext.toUpdateTitle'))} <span class="ext-muted">(${esc(fmt.number(todo.length))})</span></h4>
+        ${todo.length ? todo.map(row).join('') : `<p class="ext-muted">${esc(t('core.ext.allUpToDate', { count: fmt.number(data.extensions.length) }))}</p>`}</div>
+      ${showAllButton('installed', todo.length, data.extensions.length)}`;
+    }
     const builtin = data.extensions.filter(e => e.source === 'builtin' && ofKind(e));
     const installed = data.extensions.filter(e => e.source !== 'builtin' && ofKind(e));
     return `
+      ${checkBar}
       ${window.SelfUpdate?.sectionHtml() || ''}
+      ${showLessButton('installed')}
       ${kindFilter()}
-      ${data.pending.length ? `<div class="ext-section"><h4>${esc(t('core.ext.pendingTitle'))}</h4><p class="ext-muted">${esc(t('core.ext.pendingHint'))}</p>
-        ${data.pending.map(p => `<div class="ext-row"><div class="ext-icon">${UI.icon('download')}</div><div class="ext-info"><div class="ext-name">${esc(p.code)}</div>
-          <div class="ext-muted ext-source">${esc(p.repo)}${p.path ? ` · ${esc(p.path)}` : ''}${p.tag ? ` @ ${esc(p.tag)}` : ''}</div></div>
-          <div class="ext-actions"><button class="btn btn-primary btn-sm" onclick="Extensions.previewPending(${js(p.code)})">${esc(t('core.ext.install'))}</button></div></div>`).join('')}</div>` : ''}
+      ${pendingHtml}
       <div class="ext-section"><h4>${esc(t('core.ext.installedTitle'))} <span class="ext-muted">(${esc(fmt.number(installed.length))})</span></h4>
         ${installed.length ? installed.map(row).join('') : `<p class="ext-muted">${esc(t('core.ext.noneInstalled'))}</p>`}</div>
       <div class="ext-section"><h4>${esc(t('core.ext.builtinTitle'))} <span class="ext-muted">(${esc(fmt.number(builtin.length))})</span></h4>
         <p class="ext-muted">${esc(t('core.ext.builtinHint', { version: data.coreVersion }))}</p>
         ${builtin.map(row).join('')}</div>
-      <div class="ext-foot">
-        <span class="ext-muted">${esc(data.updatesCheckedAt ? t('core.ext.checkedAt', { when: fmt.relative(data.updatesCheckedAt) }) : t('core.ext.neverChecked'))}</span>
-        <button class="btn btn-ghost btn-sm" onclick="Extensions.checkUpdates()" ${busy ? 'disabled' : ''}>${esc(t('core.ext.checkUpdates'))}</button>
-      </div>`;
+      ${checkBar}`;
   }
 
   let catalogLoading = null;
@@ -160,8 +182,12 @@ window.Extensions = (() => {
   function renderCatalog() {
     if (!catalog) return `<p class="ext-muted">${esc(t('core.ext.loading'))}</p>`;
     const q = search.trim().toLowerCase();
-    const list = catalog.extensions.filter(e => ofKind(e) && (!q || [e.code, pick(e.name), pick(e.description)].some(x => String(x || '').toLowerCase().includes(q))));
+    // una ricerca guarda in tutto il catalogo; senza, prima solo da installare o aggiornare
+    const all = showAll.catalog || !!q;
+    const actionable = e => !e.installed || e.update?.available;
+    const list = catalog.extensions.filter(e => ofKind(e) && (all || actionable(e)) && (!q || [e.code, pick(e.name), pick(e.description)].some(x => String(x || '').toLowerCase().includes(q))));
     const failed = catalog.catalogs.filter(c => !c.ok);
+    const kindTotal = catalog.extensions.filter(ofKind).length;
     return `
       <div class="ext-search"><input class="form-input" type="search" value="${esc(search)}" placeholder="${esc(t('core.ext.search'))}" oninput="Extensions.search(this.value)">
         <button class="btn btn-ghost btn-sm" onclick="Extensions.reloadCatalog()" title="${esc(t('core.action.refresh'))}">${UI.icon('refresh-cw')}</button></div>
@@ -178,7 +204,8 @@ window.Extensions = (() => {
             <div class="ext-muted ext-source">${esc(e.repo)}${e.path ? ` · ${esc(e.path)}` : ''}</div></div>
           <div class="ext-actions">${!e.installed ? `<button class="btn btn-primary btn-sm" onclick="Extensions.previewCatalog(${js(e.code)})">${esc(t('core.ext.install'))}</button>`
             : e.update?.available ? `<button class="btn btn-primary btn-sm" onclick="Extensions.update(${js(e.code)})">${esc(t('core.ext.update'))}</button>` : ''}</div>
-        </div>`).join('') : `<p class="ext-muted">${esc(t(catalog.extensions.length ? 'core.ext.noMatch' : 'core.ext.catalogEmpty'))}</p>`}`;
+        </div>`).join('') : `<p class="ext-muted">${esc(t(!catalog.extensions.length ? 'core.ext.catalogEmpty' : q ? 'core.ext.noMatch' : 'core.ext.allInstalled'))}</p>`}
+      ${q ? '' : showAll.catalog ? showLessButton('catalog') : showAllButton('catalog', list.length, kindTotal)}`;
   }
 
   function renderUrl() {
@@ -316,6 +343,7 @@ window.Extensions = (() => {
     async refresh() { await load(); render(); },
     tab(x) { tab = x; render(); },
     kind(k) { kind = KINDS.includes(k) ? k : ''; render(); },
+    showAll(which, value) { if (which in showAll) { showAll[which] = !!value; render(); } },
     search(v) { search = v; const el = root(); const pos = el?.querySelector('input[type=search]')?.selectionStart; render(); const input = root()?.querySelector('input[type=search]'); input?.focus(); if (pos != null) input?.setSelectionRange(pos, pos); },
     reloadCatalog() { catalog = null; render(); loadCatalog(true); },
     position(code, position) { act(() => api.put(`/layout/positions/${encodeURIComponent(code)}`, { position })); },
