@@ -65,3 +65,10 @@ test('/api/system descrive piattaforma e strumenti', async () => {
   assert.equal(r.json.platform, process.platform);
   assert.equal(typeof r.json.tools.git, 'boolean');
 });
+
+test('corpo JSON: qualche centinaio di KB accettato (file dell\'Editor), oltre 16 MB rifiutato', async () => {
+  const ok = await srv.request('POST', '/api/core/folders', { body: { label: 'x'.repeat(400 * 1024) } });
+  assert.notEqual(ok.status, 413);
+  const big = await srv.request('POST', '/api/core/folders', { body: { label: 'x'.repeat(17 * 1024 * 1024) } });
+  assert.equal(big.status, 413);
+});
