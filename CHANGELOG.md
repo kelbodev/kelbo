@@ -6,6 +6,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [2.58.1] - 2026-12-23
+
+### Fixed
+- **Requests with a large JSON body** were refused with `413 request entity too large` above 100 KB, the default of Express: the *Editor* could not save a file of a few thousand lines, nor send it to the language servers (no errors, no go to definition). The limit is now 16 MB.
+
 ## [2.58.0] - 2026-12-23
 
 ### Added
