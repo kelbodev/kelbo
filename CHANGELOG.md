@@ -6,6 +6,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [2.58.0] - 2026-12-23
+
+### Added
+- **HTTP 1.6 as a host**: new add-on point `request-sent`, `host.onRequestSent(fn)` is told about every request sent from the section (the request as sent, unsaved changes included, the section with its project, status, time and final URL, or the error). The response target of `response-actions` also gives the request `id` and the section's `projectId`. The *Editor* extension uses them to send the last call again from its status bar and to open the route that handles a response (*Open in the code*).
+
+### Fixed
+- **HTTP**: opening a request from another extension (`ctx.open('http-client', { section, request })`) reloads the sections when the request was just created, instead of doing nothing.
+
 ## [2.57.0] - 2026-12-22
 
 ### Added

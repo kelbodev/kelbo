@@ -11,12 +11,14 @@ The HTTP section (`http-client`) is a host for **add-ons** (Kelbo ≥ 2.42, `htt
 | Point | What |
 |---|---|
 | `response-actions` | Buttons on the response shown in the editor, after **Copy** (not on binary responses) |
+| `request-sent` | A notice after every request sent from the section (`http-client` ≥ 1.6) |
 
 ## Host API (`activate(ctx, host)`)
 
 | Member | |
 |---|---|
 | `version` | Version of the HTTP extension |
+| `onRequestSent(fn)` | *(point `request-sent`, ≥ 1.6)* `fn(info)` after every send, also when it failed: `info.section` `{ id, label, projectId }`, `info.request` (the request as sent, unsaved changes included: `id`, `label`, `method`, `url`, `query`, `headers`, `bodyType`, `body`, `userType`, `file`, `form`), `status`, `ms`, `url` (final) or `error` (the message). The Editor keeps it to send it again from its status bar |
 | `addResponseAction({ icon?, label, title?, run, when? })` | A button on the response. `label` and `title` are a text or a function `target → text`; `when(target)` hides the button where it returns false (e.g. `target => target.isJson`); `run(target)` runs on click (it may return a promise). Errors are shown as a toast and don't stop the section |
 
 `target` describes the response:
@@ -28,8 +30,8 @@ The HTTP section (`http-client`) is a host for **add-ons** (Kelbo ≥ 2.42, `htt
 | `contentType` | The `Content-Type` header (`''` when missing) |
 | `body` | The body as text (`null` for binary responses); `truncated` when it was cut at the size limit |
 | `isJson` | The body is valid JSON |
-| `request` | `{ label, method, userType }` of the request in the editor |
-| `section` | `{ id, label }` |
+| `request` | `{ id, label, method, userType }` of the request in the editor (`id` ≥ 1.6) |
+| `section` | `{ id, label, projectId }` (`projectId` ≥ 1.6, `null` when the section is not linked to a project) |
 | `user` | Label of the user type it was sent with, or `null` |
 
 ## Example
