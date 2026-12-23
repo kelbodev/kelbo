@@ -925,6 +925,7 @@ export default {
         inFlight.delete(key);
       }
       keepResponse(key, result);
+      notifySent(s, key, sent, result);
       if (!here()) return; // si è passati a un'altra richiesta: la risposta resta per quando si torna
       response = result;
       respTab = 'body';
@@ -1729,8 +1730,8 @@ export default {
         body: r.binary ? null : r.body || '',
         isJson: !!r.jsonNode,
         truncated: !!r.truncated,
-        request: draft ? { label: draft.label, method: draft.method, userType: draft.userType || null } : null,
-        section: s ? { id: s.id, label: s.label } : null,
+        request: draft ? { id: active?.request || null, label: draft.label, method: draft.method, userType: draft.userType || null } : null,
+        section: s ? { id: s.id, label: s.label, projectId: s.projectId || null } : null,
         user: r.user ? s?.userTypes.find(u => u.id === r.user)?.label || null : null,
       };
     }
@@ -1751,8 +1752,25 @@ export default {
       const target = responseTarget(response);
       if (a) safeAddon(() => Promise.resolve(a.run(target)).catch(err => { console.error('[http-client add-on]', err); toast(t('addons.failed', { error: err.message }), 'error'); }));
     });
+    // punto request-sent: chi vuole sapere delle richieste inviate (l'editor le rilancia)
+    const sentHooks = [];
+    function notifySent(s, key, sent, result) {
+      if (!sentHooks.length) return;
+      const info = {
+        section: { id: s.id, label: s.label, projectId: s.projectId || null },
+        request: { ...JSON.parse(JSON.stringify(sent)), id: String(key).split('|')[1] || null },
+        status: result.error ? null : result.status, ms: result.error ? null : result.ms,
+        url: result.error ? null : result.url, error: result.error || null,
+      };
+      for (const fn of sentHooks) safeAddon(() => fn(info));
+    }
     await ctx.addons?.activate({
       version: ctx.meta.version,
+      // fn({ section, request, status, ms, url, error }) dopo ogni invio dalla sezione
+      onRequestSent(fn) {
+        if (typeof fn !== 'function') throw new Error('http-client: onRequestSent needs a function');
+        sentHooks.push(fn);
+      },
       // action: { icon?, label (testo o target → testo), title?, run(target), when?(target) }
       addResponseAction(action) {
         if (typeof action?.run !== 'function') throw new Error('http-client: addResponseAction needs run(target)');
@@ -1767,7 +1785,8 @@ export default {
     // aperta da un widget o dalla dashboard: { section, request } apre la richiesta
     this.focus = async params => {
       if (!params?.section || !params.request) return;
-      if (!section(params.section)) await load();
+      // richiesta creata da un'altra estensione (l'Editor, da una rotta): si rileggono le sezioni
+      if (!section(params.section)?.requests.some(r => r.id === params.request)) await load();
       if (section(params.section)?.requests.some(r => r.id === params.request) && canLeave()) openRequest(params.section, params.request);
     };
     this.languageChanged = () => { renderSidebar(); renderEditor(); };
