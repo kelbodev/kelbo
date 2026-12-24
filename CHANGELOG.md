@@ -6,6 +6,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Fixed
+- NPM: when a script ends within 100 ms of its start, the pages get a separate `processes` event for the end too (both were merged into one, and the events test failed about 1 time in 4).
+
 ## [2.59.0] - 2026-12-24
 
 ### Added
