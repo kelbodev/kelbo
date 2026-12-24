@@ -21,6 +21,13 @@ module.exports = function createTunnels(ctx) {
   const { hasCommand } = ctx.lib.system;
 
   const active = new Map(); // id → { serverKey, label, port, remote, alias, type, pid, process, logs, stopping, reconnectDelay, reconnectTimer }
+  // Avvisi alle pagine (ctx.events, Kelbo 2.59) al posto del polling: "tunnels" quando un tunnel
+  // si apre, si chiude, cade o torna su; "logs" { id } quando il suo log ha righe nuove
+  let tunnelsTimer = null;
+  const changed = () => { if (!tunnelsTimer) tunnelsTimer = setTimeout(() => { tunnelsTimer = null; ctx.events?.emit('tunnels'); }, 100); };
+  const logsTimers = new Map();
+  const logged = id => { if (!logsTimers.has(id)) logsTimers.set(id, setTimeout(() => { logsTimers.delete(id); ctx.events?.emit('logs', { id }); }, 250)); };
+  for (const k of ['set', 'delete', 'clear']) { const orig = active[k].bind(active); active[k] = (...a) => { const r = orig(...a); changed(); return r; }; }
 
   // ---- config ----
 
@@ -125,6 +132,7 @@ module.exports = function createTunnels(ctx) {
   // titolo del provider nella lingua sorgente (per i log; la UI usa quello tradotto)
   const titleOf = p => (typeof p.title === 'string' ? p.title : p.title?.it || p.title?.en || p.id);
   const lastErrors = new Map(); // serverKey → { code, params, at }: perché un tunnel si è fermato da solo
+  for (const k of ['set', 'delete']) { const orig = lastErrors[k].bind(lastErrors); lastErrors[k] = (...a) => { const r = orig(...a); changed(); return r; }; }
   const transportOf = id => transports().find(p => p.id === id) || null;
   const transportOr409 = srv => {
     const p = transportOf(srv.transport);
@@ -167,6 +175,7 @@ module.exports = function createTunnels(ctx) {
     const log = (text, sys) => {
       td.logs.push({ ts: Date.now(), text, ...(sys ? { code: `${ctx.code}.${sys.name}`, params: sys.params } : {}) });
       if (td.logs.length > 200) td.logs.splice(0, td.logs.length - 200);
+      logged(id);
     };
     const sysLog = (name, params) => log(ctx.error.message(name, params), { name, params });
     let current = true; // eventi di un processo sostituito da un riavvio: ignorati
@@ -184,7 +193,9 @@ module.exports = function createTunnels(ctx) {
         if (!cur || cur.stopping) return;
         cur.reconnectTimer = null;
         launch(id);
+        changed();
       }, delay);
+      changed(); // in riconnessione
     };
 
     if (td.transport) {

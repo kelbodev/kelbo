@@ -475,6 +475,42 @@ window.Shell = (() => {
     return api;
   }
 
+  // ---- eventi del server (Kelbo 2.59) ----
+  // Un solo EventSource per la pagina (GET /api/core/events), aperto al primo ascoltatore: porta
+  // gli eventi "<codice>:<tipo>" che i backend mandano con ctx.events.emit. Dopo una riconnessione
+  // gli eventi persi non tornano: ogni ascoltatore è chiamato con (null, { resync: true }) e rilegge.
+  const serverListeners = new Map(); // nome → Set di funzioni
+  const callListener = (fn, data, info) => { try { fn(data, info); } catch (e) { console.error(e); } };
+  let serverSource = null, serverWasOpen = false, serverLost = false;
+  function openServerEvents() {
+    if (serverSource) return;
+    serverSource = new EventSource('/api/core/events');
+    serverSource.onmessage = e => {
+      let ev; try { ev = JSON.parse(e.data); } catch { return; }
+      if (ev.type === 'core:ready') {
+        if (serverWasOpen && serverLost) for (const set of serverListeners.values()) for (const fn of set) callListener(fn, null, { resync: true });
+        serverWasOpen = true; serverLost = false;
+        return;
+      }
+      for (const fn of serverListeners.get(ev.type) || []) callListener(fn, ev.data, { resync: false });
+    };
+    serverSource.onerror = () => { serverLost = true; }; // EventSource riprova da sé (Kelbo riavviato, rete)
+  }
+  // per il core stesso (pannello Estensioni: controllo degli aggiornamenti finito)
+  window.ServerEvents = { on: (name, fn) => serverEventsFor('core').on(name, fn) };
+  function serverEventsFor(code) {
+    return {
+      // tipo dell'estensione ("processes") o di un'altra ("npm:processes") → funzione che lo toglie
+      on(type, fn) {
+        const name = String(type).includes(':') ? String(type) : `${code}:${type}`;
+        if (!serverListeners.has(name)) serverListeners.set(name, new Set());
+        serverListeners.get(name).add(fn);
+        openServerEvents();
+        return () => serverListeners.get(name)?.delete(fn);
+      },
+    };
+  }
+
   // ---- strumenti rapidi e azioni sui valori (Kelbo 2.53) ----
   // Un'estensione registra strumenti (pulsanti che il core mette nell'intestazione di ogni
   // output e che le altre estensioni possono mostrare nelle loro barre) e azioni su un tipo di
@@ -684,6 +720,7 @@ window.Shell = (() => {
         on(name, fn) { const h = e => fn(e.detail); bus.addEventListener(name, h); return () => bus.removeEventListener(name, h); },
         emit(name, detail) { bus.dispatchEvent(new CustomEvent(name, { detail })); },
       },
+      events: serverEventsFor(meta.code),
       expose(obj) { window.Ext[meta.code] = obj; },
       // progetti e cartelle del core (public/core/projects.js)
       projects: scopedProjects(meta),
@@ -778,6 +815,7 @@ window.Shell = (() => {
         on(name, fn) { const h = e => fn(e.detail); bus.addEventListener(name, h); return () => bus.removeEventListener(name, h); },
         emit(name, detail) { bus.dispatchEvent(new CustomEvent(name, { detail })); },
       },
+      events: serverEventsFor(meta.code),
       projects: scopedProjects(meta),
       vault: window.Vault,
       open,
@@ -1219,6 +1257,7 @@ window.Shell = (() => {
         on(name, fn) { const h = e => fn(e.detail); bus.addEventListener(name, h); return () => bus.removeEventListener(name, h); },
         emit(name, detail) { bus.dispatchEvent(new CustomEvent(name, { detail })); },
       },
+      events: serverEventsFor(meta.code),
       projects: scopedProjects(meta),
       vault: window.Vault,
       open,

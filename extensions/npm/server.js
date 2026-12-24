@@ -61,9 +61,30 @@ module.exports = function createNpm(ctx) {
 
   // ---- processi tracciati ----
 
+  // Avvisi alle pagine (ctx.events, Kelbo 2.59) al posto del polling: "processes" quando un
+  // processo parte, finisce, si ferma, sparisce dall'elenco o cambia porte
+  let notifyTimer = null;
+  const notify = () => { if (!notifyTimer) notifyTimer = setTimeout(() => { notifyTimer = null; ctx.events?.emit('processes'); }, 100); };
+  // Le porte si aprono dopo l'avvio, di solito con un messaggio nell'output ("listening on…"):
+  // ricontrollate a ogni output (al più una volta al secondo) e qualche secondo dopo l'avvio
+  function checkPorts(pd, delay = 1000) {
+    if (pd.portsTimer) return;
+    pd.portsTimer = setTimeout(() => {
+      pd.portsTimer = null;
+      if (!pd.running || processes.get(pd.id) !== pd) return;
+      const key = getPortsForPgid(pd.pid).join(',');
+      if (key !== pd.portsKey) { pd.portsKey = key; notify(); }
+    }, delay);
+    pd.portsTimer.unref?.();
+  }
+
+  // stream dei log aperti su un processo (processStream): svegliati a ogni riga, alla fine e alla
+  // rimozione, niente controlli a intervalli
+  const wake = pd => { for (const fn of pd.listeners || []) { try { fn(); } catch { /* stream chiuso */ } } };
   function log(pd, text) {
     pd.logs.push({ ts: Date.now(), seq: (pd.seq = (pd.seq || 0) + 1), text });
     if (pd.logs.length > MAX_LOG_LINES) pd.logs.splice(0, pd.logs.length - MAX_LOG_LINES);
+    wake(pd);
   }
 
   // Avvia (o riavvia) npm con pd.args in un process group dedicato. Gli eventi di un
@@ -79,21 +100,25 @@ module.exports = function createNpm(ctx) {
       pd.process = null; pd.pid = null; pd.running = false; pd.exitCode = null;
       pd.startedAt = new Date().toISOString();
       log(pd, `${header}$ npm ${pd.args.join(' ')}\n[error: ${err.message}]`);
+      notify();
       return;
     }
     pd.process = proc; pd.pid = proc.pid;
     pd.startedAt = new Date().toISOString();
-    pd.running = true; pd.exitCode = null;
+    pd.running = true; pd.exitCode = null; pd.portsKey = '';
     log(pd, `${header}$ npm ${pd.args.join(' ')} (pid ${proc.pid})\n`);
+    notify();
+    for (const ms of [3000, 10000]) setTimeout(() => { if (pd.process === proc) checkPorts(pd, 0); }, ms).unref?.();
     const current = () => pd.process === proc;
-    proc.stdout.on('data', d => log(pd, d.toString()));
-    proc.stderr.on('data', d => log(pd, d.toString()));
+    proc.stdout.on('data', d => { log(pd, d.toString()); checkPorts(pd); });
+    proc.stderr.on('data', d => { log(pd, d.toString()); checkPorts(pd); });
     proc.on('close', code => {
       if (!current()) return;
       pd.running = false; pd.exitCode = code;
-      log(pd, `\n[exit ${code}]`);
+      log(pd, `\n[exit ${code}]`); // sveglia anche gli stream, che vedono running false
+      notify();
     });
-    proc.on('error', err => { if (current()) { pd.running = false; log(pd, `\n[error: ${err.message}]`); } });
+    proc.on('error', err => { if (current()) { pd.running = false; log(pd, `\n[error: ${err.message}]`); notify(); } });
   }
 
   function startNpm(p, script, args, header = '') {
@@ -172,7 +197,7 @@ module.exports = function createNpm(ctx) {
         if (!pd) return false;
         killGroup(pd, force);
         pd.running = false;
-        processes.delete(pd.id);
+        processes.delete(pd.id); notify(); wake(pd);
         return true;
       },
     },
@@ -208,7 +233,7 @@ module.exports = function createNpm(ctx) {
         if (!pd) throw ctx.error(404, 'process_not_found');
         killGroup(pd);
         pd.running = false;
-        processes.delete(pd.id);
+        processes.delete(pd.id); notify(); wake(pd);
         return { stopped: true, id };
       },
       output({ process: id, lines = 100 }) {
@@ -339,7 +364,7 @@ module.exports = function createNpm(ctx) {
         const pd = processOr404(req);
         killGroup(pd);
         pd.running = false;
-        processes.delete(pd.id);
+        processes.delete(pd.id); notify(); wake(pd);
         res.json({ ok: true });
       },
 
@@ -357,7 +382,7 @@ module.exports = function createNpm(ctx) {
       dismissProcess(req, res) {
         const pd = processOr404(req);
         if (pd.running) throw ctx.error(409, 'process_running');
-        processes.delete(pd.id);
+        processes.delete(pd.id); notify(); wake(pd);
         res.json({ ok: true });
       },
 
@@ -383,12 +408,20 @@ module.exports = function createNpm(ctx) {
         // exit: { exitCode } oppure { removed: true }; il testo lo compone il frontend
         if (!pd.running) { send('exit', { exitCode: pd.exitCode, ended: true }); send.end(); return; }
 
-        const timer = setInterval(() => {
-          if (processes.get(pd.id) !== pd) { clearInterval(timer); send('exit', { removed: true }); send.end(); return; }
-          flush('stdout');
-          if (!pd.running) { clearInterval(timer); send('exit', { exitCode: pd.exitCode }); send.end(); }
-        }, 100);
-        req.on('close', () => clearInterval(timer));
+        // righe raccolte per un attimo (un processo che scrive molto non manda un evento per riga)
+        let pending = null;
+        const onWake = () => {
+          if (pending) return;
+          pending = setTimeout(() => {
+            pending = null;
+            if (processes.get(pd.id) !== pd) { stopListening(); send('exit', { removed: true }); send.end(); return; }
+            flush('stdout');
+            if (!pd.running) { stopListening(); send('exit', { exitCode: pd.exitCode }); send.end(); }
+          }, 50);
+        };
+        const stopListening = () => { clearTimeout(pending); pd.listeners?.delete(onWake); };
+        (pd.listeners ||= new Set()).add(onWake);
+        req.on('close', stopListening);
       },
     },
 

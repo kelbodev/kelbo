@@ -6,6 +6,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [2.59.0] - 2026-12-24
+
+### Added
+- **Events from the server to the page** (M14): an extension's backend tells the open pages that something changed with `ctx.events.emit(type, data)`, and the frontend listens with `ctx.events.on(type, fn)`. One stream for the whole page (`GET /api/core/events`) carries the events of every extension, so the browser does not open one connection per section; after a reconnection every listener is told to read its state again (`{ resync: true }`). See `docs/EXTENSIONS.md`.
+
+### Changed
+- **No more polling in the built-in sections**: NPM (every 5 s), SSH tunnels (every 5 s, the log of a tunnel every 2 s), Git (every 30 s, the widget every 15 s) and Mock (every 10 s) no longer ask the server at intervals; their sections, widgets, pills and badges change when the server says so — a script started or ended (also from the MCP tools or another page), a port opened, a tunnel connected, down or back, a mock started or stopped. With nothing happening the page sends no requests.
+- **Git** watches the repository shown (section on screen, widget in the dashboard) through `GET /repos/:id/watch`: the git folder (commit, checkout, add, fetch, stash) and the folders with tracked or new files, one folder at a time and not the ignored ones, so changes made from a terminal, an editor or an agent appear within half a second instead of up to 30 s. `git status` no longer rewrites the index (`GIT_OPTIONAL_LOCKS=0`), which also avoids waking other tools that watch it.
+- The **output of NPM scripts** is streamed as it arrives instead of being looked up every 100 ms.
+- **Extensions panel**: the number of updates on its button follows the server's checks (after start and once a day) instead of asking every hour.
+
 ## [2.58.1] - 2026-12-23
 
 ### Fixed

@@ -21,6 +21,12 @@
       },
       {
         "method": "GET",
+        "path": "/repos/:id/watch",
+        "handler": "watch",
+        "stream": true
+      },
+      {
+        "method": "GET",
         "path": "/repos/:id/status",
         "handler": "status"
       },

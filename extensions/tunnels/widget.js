@@ -1,7 +1,6 @@
 // Widget Tunnel per la dashboard di progetto: i tunnel usati dalle connessioni database del
 // progetto (DB client e, se installato, MongoDB), con connetti e disconnetti.
 
-const POLL_MS = 5000;
 const states = new WeakMap(); // el → { project, timer, data }
 
 // Connessioni del progetto che passano da un tunnel: { serverKey → [etichette] }
@@ -78,8 +77,8 @@ export default {
       } catch (err) { ctx.ui.toast(err.message, 'error'); }
     });
     await load(ctx, el);
-    states.get(el).timer = setInterval(() => load(ctx, el).catch(() => {}), POLL_MS);
+    states.get(el).off = ctx.events.on('tunnels', () => load(ctx, el).catch(() => {}));
   },
   refresh: (ctx, el) => load(ctx, el),
-  unmount(ctx, el) { clearInterval(states.get(el)?.timer); states.delete(el); },
+  unmount(ctx, el) { states.get(el)?.off?.(); states.delete(el); },
 };
