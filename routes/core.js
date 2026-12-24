@@ -15,6 +15,7 @@ const semver = require('../lib/semver');
 const { validateManifest, CORE_VERSION } = require('../lib/extensions');
 const { loadConfig, saveConfig } = require('../lib/config');
 const { openSse } = require('../lib/sse');
+const serverEvents = require('../lib/events');
 const { createSelfUpdate } = require('../lib/self-update');
 const { coreError } = require('../lib/errors');
 
@@ -145,6 +146,7 @@ module.exports = function coreRoutes(extensions) {
   let updates = { checkedAt: null, extensions: {} };
   async function checkUpdates() {
     try { updates = await installer.checkUpdates(); } catch (e) { console.error('[estensioni] controllo aggiornamenti:', e.message); }
+    serverEvents.emit('core', 'updates'); // le pagine aperte aggiornano il numero sul pulsante
     return updates;
   }
   // Dopo un'installazione, un aggiornamento o un ripristino: di nuovo solo quella, così il pannello
@@ -247,6 +249,15 @@ module.exports = function coreRoutes(extensions) {
     return installer.preview({ source: { repo: lock.repo, path: lock.path || null }, tag: req.body?.tag || undefined, code, validateManifest, coreVersion: CORE_VERSION, known: known() });
   }));
 
+  // Eventi delle estensioni per la pagina (lib/events.js): uno stream per pagina con quelli di
+  // tutte, "<codice>:<tipo>"; la pagina li smista a ctx.events.on
+  router.get('/events', (req, res) => {
+    const send = openSse(res);
+    const off = serverEvents.subscribe((name, data) => send(name, data));
+    res.on('close', off);
+    send('core:ready', {});
+  });
+
   // Installazione dell'anteprima { id }, con l'avanzamento in streaming; poi caricata a caldo
   router.post('/extensions-admin/install', (req, res) => {
     const send = openSse(res);
@@ -296,7 +307,7 @@ module.exports = function coreRoutes(extensions) {
   let rootVersion = CORE_VERSION;
   try { rootVersion = JSON.parse(fs.readFileSync(path.join(updateRoot, 'package.json'), 'utf8')).version || CORE_VERSION; } catch { /* quella del core */ }
   const self = createSelfUpdate({ root: updateRoot, version: rootVersion, stateFile: path.join(HOME, 'self-update.json') });
-  const checkSelf = () => self.check().catch(e => console.error('[aggiornamento] controllo:', e.message));
+  const checkSelf = () => self.check().catch(e => console.error('[aggiornamento] controllo:', e.message)).finally(() => serverEvents.emit('core', 'updates'));
   setTimeout(checkSelf, 20000).unref();
   setInterval(checkSelf, 24 * 3600 * 1000).unref();
 

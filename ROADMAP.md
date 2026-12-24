@@ -169,6 +169,16 @@ Goal: the JSON of the mock responses is edited with the tools of the Toolbox and
 - [x] **M13.1** Mock ↔ Toolbox: the JSON body of a mock response opens in the JSON tab of the Toolbox to edit it (format, tree, errors with line and column), and a JSON of the Toolbox is imported into the body of a mock response. Likely the same pattern as HTTP: the Mock section as a host (`addonPoints`, a button on the response body, an API to write the body back), the Toolbox as an optional add-on of it, and a way for the Toolbox to send its JSON back to the response it came from
 - [x] **M13.2** Output drawer (`ctx.ui.output`, the footer of the sections: npm scripts, Git, Scripts, Monitor…): addresses in the output (`http://localhost:5001/`, `https://…`) recognised and made clickable, opened in a new browser tab (`target="_blank" rel="noopener noreferrer"`); only `http`/`https`, the rest of the text escaped as now, ANSI colours kept
 
+## M14 — Events from the server instead of polling — core, built-in extensions, `script`, `editor` (kelbo-extensions) ✅ (2.59.0, `editor@2.17.0`, `script@1.7.0`)
+
+Goal: a page with nothing happening sends no requests. Sections, widgets and pills change when the server says something changed, not every few seconds.
+
+- [x] **M14.1** Core: `ctx.events.emit(type, data)` in the backend, one stream per page (`GET /api/core/events`), `ctx.events.on(type, fn)` in the frontend with `resync` after a reconnection; contract in `docs/EXTENSIONS.md`
+- [x] **M14.2** NPM, SSH tunnels, Mock: events on start, end, stop, ports, reconnection, new log lines; NPM output streamed as it arrives
+- [x] **M14.3** Git: stream of the repository shown (git folder and folders with tracked or new files), `git status` without writing the index
+- [x] **M14.4** Extensions panel: updates badge after the server's checks, no hourly request
+- [x] **M14.5** kelbo-extensions: Editor (files and git state through a file watcher, `editor@2.17.0`), Script (events like NPM, polling kept only with Kelbo < 2.59)
+
 ## Parked
 
 Not planned for now; to be taken back into the roadmap when needed (descriptions in [docs/ROADMAP-HISTORY.md](docs/ROADMAP-HISTORY.md), section M8):
@@ -195,3 +205,4 @@ Not planned for now; to be taken back into the roadmap when needed (descriptions
 | M11 Color themes | M | core, built-in extensions, `theme-light` and `theme-dim` (kelbo-extensions) | done in 2.26.0 |
 | M12 Icon tab and right sidebar | S | core | after M5 |
 | M13 JSON between Mock and Toolbox, links in the output | M | core (`mock-server` as host, output drawer), `toolbox` (kelbo-extensions) | done in 2.45.0 and `toolbox@1.4.0`; the Toolbox became an add-on of several hosts (core contract extended) |
+| M14 Events instead of polling | M | core, built-in extensions, `editor`, `script` (kelbo-extensions) | done in 2.59.0 |

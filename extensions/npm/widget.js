@@ -1,7 +1,7 @@
 // Widget NPM per la dashboard di progetto: processi in esecuzione (porte, stop, riavvio, log)
-// e script più usati (contati da Kelbo a ogni avvio) con ▶. Aggiornato ogni 5 secondi.
+// e script più usati (contati da Kelbo a ogni avvio) con ▶. Aggiornato quando un processo cambia
+// (evento processes del backend).
 
-const POLL_MS = 5000;
 const MAX_SCRIPTS = 6;
 const states = new WeakMap(); // el → { project, timer, data }
 
@@ -70,8 +70,8 @@ export default {
       } catch (err) { ctx.ui.toast(err.message, 'error'); }
     });
     await load(ctx, el);
-    states.get(el).timer = setInterval(() => load(ctx, el).catch(() => {}), POLL_MS);
+    states.get(el).off = ctx.events.on('processes', () => load(ctx, el).catch(() => {}));
   },
   refresh: (ctx, el) => load(ctx, el),
-  unmount(ctx, el) { clearInterval(states.get(el)?.timer); states.delete(el); },
+  unmount(ctx, el) { states.get(el)?.off?.(); states.delete(el); },
 };

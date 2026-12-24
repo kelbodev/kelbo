@@ -2,7 +2,6 @@
 // dipendenze con versione installata e aggiornamenti, pill nell'header.
 // Montato all'avvio (preload) per pill e badge dei processi in esecuzione.
 
-const POLL_MS = 5000;
 
 export default {
   async mount(ctx) {
@@ -447,7 +446,7 @@ export default {
     await ctx.addons?.activate(hostApi);
     await loadProjects();
     await loadProcesses();
-    setInterval(refreshAll, POLL_MS);
+    ctx.events.on('processes', () => refreshAll()); // al posto del polling: avviso del backend
 
     this.show = async () => {
       if (following && !closeStream) stream(following.procId, following.title);
