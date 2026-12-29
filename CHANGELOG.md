@@ -6,7 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [2.59.1] - 2026-12-29
+
 ### Fixed
+- The streams of the extensions (`ctx.api.events`: terminal sessions, npm output, editor watch and LSP…) share one connection of the page (`GET /api/core/mux`; the server opens each stream towards itself and forwards its events, same protocol as Kelbo 3). Each `EventSource` held a browser connection while open, and every terminal session open in the editor and in the Terminal section held two: with a few of them the other requests of the page (input, file commands, icons) waited in the queue, even after a reload.
 - NPM: when a script ends within 100 ms of its start, the pages get a separate `processes` event for the end too (both were merged into one, and the events test failed about 1 time in 4).
 
 ## [2.59.0] - 2026-12-24

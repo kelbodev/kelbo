@@ -249,6 +249,12 @@ module.exports = function coreRoutes(extensions) {
     return installer.preview({ source: { repo: lock.repo, path: lock.path || null }, tag: req.body?.tag || undefined, code, validateManifest, coreVersion: CORE_VERSION, known: known() });
   }));
 
+  // Stream delle estensioni di una pagina su una sola connessione (lib/mux.js)
+  const mux = require('../lib/mux');
+  router.get('/mux', mux.open);
+  router.post('/mux/:id/open', mux.openSub);
+  router.post('/mux/:id/close', mux.closeSub);
+
   // Eventi delle estensioni per la pagina (lib/events.js): uno stream per pagina con quelli di
   // tutte, "<codice>:<tipo>"; la pagina li smista a ctx.events.on
   router.get('/events', (req, res) => {
