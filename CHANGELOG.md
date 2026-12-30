@@ -6,6 +6,36 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [2.59.1] - 2026-12-29
+
+### Fixed
+- The streams of the extensions (`ctx.api.events`: terminal sessions, npm output, editor watch and LSP…) share one connection of the page (`GET /api/core/mux`; the server opens each stream towards itself and forwards its events, same protocol as Kelbo 3). Each `EventSource` held a browser connection while open, and every terminal session open in the editor and in the Terminal section held two: with a few of them the other requests of the page (input, file commands, icons) waited in the queue, even after a reload.
+- NPM: when a script ends within 100 ms of its start, the pages get a separate `processes` event for the end too (both were merged into one, and the events test failed about 1 time in 4).
+
+## [2.59.0] - 2026-12-24
+
+### Added
+- **Events from the server to the page** (M14): an extension's backend tells the open pages that something changed with `ctx.events.emit(type, data)`, and the frontend listens with `ctx.events.on(type, fn)`. One stream for the whole page (`GET /api/core/events`) carries the events of every extension, so the browser does not open one connection per section; after a reconnection every listener is told to read its state again (`{ resync: true }`). See `docs/EXTENSIONS.md`.
+
+### Changed
+- **No more polling in the built-in sections**: NPM (every 5 s), SSH tunnels (every 5 s, the log of a tunnel every 2 s), Git (every 30 s, the widget every 15 s) and Mock (every 10 s) no longer ask the server at intervals; their sections, widgets, pills and badges change when the server says so — a script started or ended (also from the MCP tools or another page), a port opened, a tunnel connected, down or back, a mock started or stopped. With nothing happening the page sends no requests.
+- **Git** watches the repository shown (section on screen, widget in the dashboard) through `GET /repos/:id/watch`: the git folder (commit, checkout, add, fetch, stash) and the folders with tracked or new files, one folder at a time and not the ignored ones, so changes made from a terminal, an editor or an agent appear within half a second instead of up to 30 s. `git status` no longer rewrites the index (`GIT_OPTIONAL_LOCKS=0`), which also avoids waking other tools that watch it.
+- The **output of NPM scripts** is streamed as it arrives instead of being looked up every 100 ms.
+- **Extensions panel**: the number of updates on its button follows the server's checks (after start and once a day) instead of asking every hour.
+
+## [2.58.1] - 2026-12-23
+
+### Fixed
+- **Requests with a large JSON body** were refused with `413 request entity too large` above 100 KB, the default of Express: the *Editor* could not save a file of a few thousand lines, nor send it to the language servers (no errors, no go to definition). The limit is now 16 MB.
+
+## [2.58.0] - 2026-12-23
+
+### Added
+- **HTTP 1.6 as a host**: new add-on point `request-sent`, `host.onRequestSent(fn)` is told about every request sent from the section (the request as sent, unsaved changes included, the section with its project, status, time and final URL, or the error). The response target of `response-actions` also gives the request `id` and the section's `projectId`. The *Editor* extension uses them to send the last call again from its status bar and to open the route that handles a response (*Open in the code*).
+
+### Fixed
+- **HTTP**: opening a request from another extension (`ctx.open('http-client', { section, request })`) reloads the sections when the request was just created, instead of doing nothing.
+
 ## [2.57.0] - 2026-12-22
 
 ### Added

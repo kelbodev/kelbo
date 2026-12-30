@@ -1,7 +1,6 @@
 // Git: repository dei progetti, status con selezione dei file, commit,
 // grafo dei commit con legenda dei branch e operazioni remote con output in streaming.
 
-const AUTO_REFRESH_MS = 30000;
 
 // Palette colori per le lane del grafo (ciclica)
 // colori delle corsie: variabili del tema (--graph-0 … --graph-9)
@@ -271,7 +270,6 @@ export default {
     let status = null;
     let selected = new Set();
     let logEntries = [];
-    let timer = null;
 
     const repo = () => repos.find(r => r.id === activeRepo) || null;
     const repoUrl = (suffix = '') => `/repos/${encodeURIComponent(activeRepo)}${suffix}`;
@@ -283,7 +281,7 @@ export default {
       try { let projects; ({ folders, hidden, projects } = await ctx.projects.load()); angularIds = new Set(projects.filter(p => (p.traitsActive || []).includes('angular')).map(p => p.id)); }
       catch { folders = []; hidden = 0; }
       ctx.setBadge(repos.length);
-      if (activeRepo && !repo()) activeRepo = null;
+      if (activeRepo && !repo()) { activeRepo = null; syncRepoWatch(); }
       renderRepos();
     }
 
@@ -710,6 +708,26 @@ export default {
       await loadLog();
     }
 
+    // Repository mostrato sorvegliato dal backend (GET /repos/:id/watch, SSE) mentre la sezione è a
+    // vista: commit, checkout e file cambiati da fuori (terminale, editor, un agente) ricaricano
+    // stato e log, al posto del polling
+    let shown = false, watchClose = null, watchId = null, watchSoon = null;
+    function syncRepoWatch() {
+      const want = shown && activeRepo ? activeRepo : null;
+      if (want === watchId) return;
+      watchClose?.(); watchClose = null; watchId = want;
+      clearTimeout(watchSoon);
+      if (!want) return;
+      let first = true;
+      watchClose = ctx.api.events(`/repos/${encodeURIComponent(want)}/watch`, ev => {
+        if (watchId !== want) return;
+        if (ev.type === 'ready') { if (!first) reload(); first = false; return; } // riconnessione: quello che si è perso
+        if (ev.type !== 'changed') return;
+        clearTimeout(watchSoon);
+        watchSoon = setTimeout(() => { if (watchId === want && activeRepo === want) reload(); }, 200);
+      }, () => { if (watchId === want) { watchClose = null; watchId = null; } }, { reconnect: true });
+    }
+
     // ---- diff di un file rispetto all'ultimo commit ----
     let diffView = null; // { file, mode: 'split'|'unified', all, data, commit: { hash, parent, files } | null }
     const DIFF_MODE_KEY = 'kelbo.git.diffMode';
@@ -959,6 +977,7 @@ export default {
         ctx.root.querySelector('.git-commit-drawer')?.remove(); // dettaglio del repo precedente
         renderRepos();
         renderRepo();
+        syncRepoWatch();
         await reload();
       },
       toggleFile(name) {
@@ -1049,10 +1068,9 @@ export default {
       await loadRepos();
       renderRepo();
       if (activeRepo) reload();
-      clearInterval(timer);
-      timer = setInterval(() => { if (activeRepo) reload(); }, AUTO_REFRESH_MS);
+      shown = true; syncRepoWatch();
     };
-    this.hide = () => { clearInterval(timer); timer = null; closeBranchPop(); };
+    this.hide = () => { shown = false; syncRepoWatch(); closeBranchPop(); };
     this.refresh = async () => { await loadRepos(); renderRepo(); if (activeRepo) await reload(); };
     // aperta da un widget, dalla dashboard o da un'altra estensione: { project } sceglie il
     // repository del progetto; { project, file } apre anche il diff del file (percorso nel progetto)

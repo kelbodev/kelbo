@@ -104,10 +104,26 @@ test('server di un trasporto: parametri validati dal provider, descrizione', asy
   assert.equal(r.status, 400);
 });
 
+// eventi della pagina (GET /api/core/events) raccolti mentre gira fn
+async function withEvents(fn) {
+  const http = require('http');
+  const seen = [];
+  let req;
+  await new Promise(ok => {
+    req = http.get({ host: '127.0.0.1', port: srv.port, path: '/api/core/events', headers: { Host: `127.0.0.1:${srv.port}` } }, res => {
+      res.setEncoding('utf8').on('data', d => { for (const l of d.split('\n')) if (l.startsWith('data: ')) { const ev = JSON.parse(l.slice(6)); seen.push(ev); if (ev.type === 'core:ready') ok(); } });
+    });
+  });
+  try { await fn(seen); } finally { req.destroy(); }
+  return seen;
+}
+
 test('avvio, pronto, uscita e riconnessione con lo stesso trasporto', async () => {
-  let r = await api('POST', '/tunnels', { serverKey: 'api' });
+  let r, id;
+  const seen = await withEvents(async () => {
+  r = await api('POST', '/tunnels', { serverKey: 'api' });
   assert.equal(r.status, 200, r.text);
-  const id = r.json.id;
+  id = r.json.id;
   assert.ok(r.json.pid);
   await until(async () => /Pronto su 127\.0\.0\.1:46101/.test(await logsOf(id)));
   assert.match(await logsOf(id), /Avvio con Finto su 127\.0\.0\.1:46101/);
@@ -117,6 +133,11 @@ test('avvio, pronto, uscita e riconnessione con lo stesso trasporto', async () =
   const again = await until(async () => { const t = (await api('GET', '/state')).json.tunnels.find(x => x.id === id); return t && !t.reconnecting && t.pid !== first && t; }, 10000);
   assert.ok(again.pid);
   assert.equal((await api('DELETE', `/tunnels/${id}`)).status, 200);
+  await sleep(300);
+  });
+  // le pagine sono avvisate (niente polling): aperto, in riconnessione, di nuovo su, chiuso; log nuovi
+  assert.ok(seen.filter(e => e.type === 'tunnels:tunnels').length >= 3, JSON.stringify(seen)); // eventi vicini possono arrivare insieme
+  assert.ok(seen.some(e => e.type === 'tunnels:logs' && e.data.id === id));
   // trasporto non installato: non parte
   assert.equal((await api('POST', '/tunnels', { serverKey: 'ghost' })).json.code, 'tunnels.transport_missing');
 });

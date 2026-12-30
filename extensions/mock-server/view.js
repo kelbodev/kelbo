@@ -5,7 +5,6 @@
 // colori dei metodi: variabili del tema
 const METHOD_COLORS = { ANY: 'var(--http-other)', GET: 'var(--http-get)', POST: 'var(--http-post)', PUT: 'var(--http-put)', PATCH: 'var(--http-patch)', DELETE: 'var(--http-delete)', HEAD: 'var(--http-other)', OPTIONS: 'var(--http-other)' };
 const methodColor = m => Object.hasOwn(METHOD_COLORS, m) ? METHOD_COLORS[m] : 'var(--http-other)';
-const POLL_MS = 10000;
 const METHODS = ['ANY', 'GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'];
 
 export default {
@@ -57,8 +56,8 @@ export default {
         </span>`).join(''));
     }
 
-    // Stato dei mock ogni tanto (pill e sidebar aggiornate anche con la sezione chiusa); il
-    // pannello si ridisegna solo se cambia qualcosa
+    // Stato dei mock quando il backend avvisa (evento "mocks": pill e sidebar aggiornate anche con
+    // la sezione chiusa); il pannello si ridisegna solo se cambia qualcosa
     const stateKey = list => list.map(m => `${m.id}:${m.running}:${m.port}`).join('|');
     async function poll() {
       let next;
@@ -393,9 +392,9 @@ export default {
 
     await ctx.addons?.activate(hostApi);
     await load();
-    const pollTimer = setInterval(poll, POLL_MS);
+    const offMocks = ctx.events.on('mocks', () => poll());
     this.refresh = load;
-    this.unmount = () => { clearInterval(pollTimer); closeStream?.(); closeStream = null; };
+    this.unmount = () => { offMocks(); closeStream?.(); closeStream = null; };
     this.show = () => { if (activeId && !closeStream) openStream(); };
     this.hide = () => { closeStream?.(); closeStream = null; };
     this.languageChanged = () => { renderSidebar(); renderMain(); };

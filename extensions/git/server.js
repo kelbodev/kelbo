@@ -10,7 +10,7 @@ module.exports = function createGit(ctx) {
 
   function gitExec(cwd, args, opts = {}) {
     return new Promise((resolve, reject) => {
-      const proc = spawn('git', args, { cwd, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' }, windowsHide: true, ...opts });
+      const proc = spawn('git', args, { cwd, env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0' }, windowsHide: true, ...opts });
       let out = '', err = '';
       proc.stdout && proc.stdout.on('data', d => out += d.toString());
       proc.stderr && proc.stderr.on('data', d => err += d.toString());
@@ -263,6 +263,58 @@ module.exports = function createGit(ctx) {
     return repo;
   };
 
+  // Sorveglianza di un repository al posto del polling (GET /repos/:id/watch, SSE): la pagina la
+  // tiene aperta mentre mostra il repository (sezione a vista, widget nella dashboard) e riceve
+  // "changed" quando cambia qualcosa: la cartella di git (commit, checkout, add, fetch, stash) o le
+  // cartelle con file tracciati o nuovi (non quelle ignorate: node_modules e simili non costano
+  // niente). Una cartella alla volta, non ricorsiva; cartelle nuove aggiunte quando compaiono.
+  // GIT_OPTIONAL_LOCKS=0 in gitExec: git status non riscrive l'index, se no ogni lettura
+  // farebbe un evento.
+  const WATCH_DIRS = 3000, WATCH_MS = 300;
+  async function watchRepo(req, res) {
+    const repo = repoOr404(req);
+    const watchers = new Map(); // cartella → watcher
+    let closed = false, timer = null, rescanTimer = null;
+    res.on('close', () => { closed = true; clearTimeout(timer); clearTimeout(rescanTimer); for (const w of watchers.values()) try { w.close(); } catch { /* già chiuso */ } });
+    const send = ctx.sse(res);
+    const later = () => { if (!timer && !closed) timer = setTimeout(() => { timer = null; send('changed', {}); }, WATCH_MS); };
+    const watchDir = (abs, onEvent) => {
+      if (watchers.has(abs) || watchers.size >= WATCH_DIRS) return;
+      try {
+        const w = fs.watch(abs, { persistent: false }, onEvent);
+        w.on('error', () => { try { w.close(); } catch { /* già chiuso */ } watchers.delete(abs); });
+        watchers.set(abs, w);
+      } catch { /* sparita o limite del sistema */ }
+    };
+    const gitDir = (await gitExec(repo.path, ['rev-parse', '--absolute-git-dir'], { allowFail: true }).catch(() => null))?.out?.trim() || path.join(repo.path, '.git');
+    // i .lock vanno e vengono a ogni comando: conta il file vero (index, HEAD, i rami)
+    const onGit = (type, name) => { if (name && String(name).endsWith('.lock')) return; later(); };
+    // cartelle dei file tracciati e di quelli nuovi non ignorati
+    async function scan() {
+      if (closed) return;
+      const out = (await gitExec(repo.path, ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--directory'], { allowFail: true }).catch(() => null))?.out;
+      if (closed) return;
+      const dirs = new Set(['']);
+      for (const f of String(out || '').split('\0')) {
+        if (!f) continue;
+        const parts = f.replace(/\/$/, '').split('/');
+        for (let i = 1; i < parts.length; i++) dirs.add(parts.slice(0, i).join('/'));
+        if (f.endsWith('/')) dirs.add(f.slice(0, -1)); // cartella nuova
+      }
+      for (const d of dirs) {
+        const abs = path.join(repo.path, ...d.split('/').filter(Boolean));
+        watchDir(abs, (type, name) => {
+          if (name === '.git') return;
+          if (type === 'rename') { clearTimeout(rescanTimer); rescanTimer = setTimeout(scan, 1000); } // forse una cartella nuova
+          later();
+        });
+      }
+    }
+    for (const d of [gitDir, path.join(gitDir, 'refs', 'heads')]) watchDir(d, onGit);
+    await scan();
+    if (!closed) send('ready', { watching: watchers.size });
+  }
+
   // Branch, ahead/behind, modifiche, stash e merge in corso di un repository
   async function statusOf(repo) {
     const [branchR, { header, files }, stashR] = await Promise.all([
@@ -452,6 +504,8 @@ module.exports = function createGit(ctx) {
 
     handlers: {
       // Lista repos (da progetti NPM che hanno .git)
+      watch: watchRepo,
+
       listRepos(req, res) {
         res.json(getGitRepos());
       },

@@ -1,13 +1,28 @@
 // Widget Git per la dashboard di progetto: branch, avanti/indietro, file modificati, ultimi
 // commit; fetch, pull e push (il push mostra prima i commit che invierà e chiede conferma).
 
-const POLL_MS = 15000;
-const states = new WeakMap(); // el → { project, repo, timer, data, busy }
+const states = new WeakMap(); // el → { project, repo, data, busy, close, watching }
 
 // Repository del progetto: quello con il suo id, o quello che contiene la sua cartella
 async function findRepo(ctx, project) {
   const repos = await ctx.api.get('/repos');
   return repos.find(r => r.id === project.id) || repos.find(r => project.path === r.path || project.path.startsWith(r.path + '/')) || null;
+}
+
+// Repository sorvegliato dal backend (GET /repos/:id/watch) mentre il widget è montato: al posto
+// del polling, commit e file cambiati ricaricano il widget
+function watch(ctx, el) {
+  const st = states.get(el);
+  if (!st || st.watching === st.repo?.id) return;
+  st.close?.(); st.close = null; st.watching = st.repo?.id || null;
+  if (!st.repo) return;
+  const id = st.repo.id;
+  st.close = ctx.api.events(`/repos/${encodeURIComponent(id)}/watch`, ev => {
+    if (states.get(el) !== st || st.watching !== id || !['changed', 'ready'].includes(ev.type)) return;
+    if (ev.type === 'ready' && !st.reconnected) { st.reconnected = true; return; } // il primo: appena caricato
+    clearTimeout(st.soon);
+    st.soon = setTimeout(() => { if (!st.busy && states.get(el) === st) load(ctx, el).catch(() => {}); }, 300);
+  }, () => { if (st.watching === id) { st.close = null; st.watching = null; } }, { reconnect: true });
 }
 
 async function load(ctx, el) {
@@ -74,14 +89,14 @@ async function action(ctx, el, name) {
 
 export default {
   async mount(ctx, el, { project }) {
-    states.set(el, { project, repo: null, timer: null, data: null, busy: false });
+    states.set(el, { project, repo: null, data: null, busy: false });
     el.addEventListener('click', e => {
       const b = e.target.closest('[data-gw]');
       if (b && !b.disabled) action(ctx, el, b.dataset.gw);
     });
     await load(ctx, el);
-    states.get(el).timer = setInterval(() => { if (!states.get(el)?.busy) load(ctx, el).catch(() => {}); }, POLL_MS);
+    watch(ctx, el);
   },
-  refresh(ctx, el) { const st = states.get(el); if (st) st.repo = null; return load(ctx, el); },
-  unmount(ctx, el) { clearInterval(states.get(el)?.timer); states.delete(el); },
+  refresh(ctx, el) { const st = states.get(el); if (st) st.repo = null; return load(ctx, el).then(() => watch(ctx, el)); },
+  unmount(ctx, el) { const st = states.get(el); st?.close?.(); clearTimeout(st?.soon); states.delete(el); },
 };

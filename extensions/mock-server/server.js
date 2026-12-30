@@ -70,7 +70,11 @@ module.exports = function createMockServer(ctx) {
     if (!m) throw ctx.error(404, 'mock_not_found', { id: String(id) });
     return m;
   };
-  const save = list => ctx.config.set('mockServers', list);
+  // avviso alle pagine (ctx.events, Kelbo 2.59) al posto del polling: "mocks" quando l'elenco o
+  // lo stato di un mock cambia (anche da un'altra pagina o dagli strumenti MCP)
+  let mocksTimer = null;
+  const changed = () => { if (!mocksTimer) mocksTimer = setTimeout(() => { mocksTimer = null; ctx.events?.emit('mocks'); }, 100); };
+  const save = list => { const r = ctx.config.set('mockServers', list); changed(); return r; };
   const replace = m => save(mocks().map(x => (x.id === m.id ? m : x)));
   const logOf = id => { if (!logs.has(id)) logs.set(id, { entries: [], seq: 0, listeners: new Set() }); return logs.get(id); };
   const emit = (id, type, data) => { for (const send of logOf(id).listeners) send(type, data); };
@@ -201,6 +205,7 @@ module.exports = function createMockServer(ctx) {
       server.listen(m.port, '127.0.0.1', () => {
         running.set(m.id, { server, sockets, port: m.port, startedAt: new Date().toISOString() });
         emit(m.id, 'state', { running: true });
+        changed();
         resolve(stateOf(m));
       });
     });
@@ -213,6 +218,7 @@ module.exports = function createMockServer(ctx) {
     r.server.close();
     for (const s of r.sockets) s.destroy(); // keep-alive dei browser: la porta si libera subito
     emit(id, 'state', { running: false });
+    changed();
   }
 
   const stateOf = m => {

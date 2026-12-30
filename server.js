@@ -15,7 +15,11 @@ require('./lib/layout');                    // sezione "layout" del core (ordine
 const app = express();
 
 applySecurity(app);
-app.use(express.json());
+// corpo JSON fino a 16 MB: l'Editor salva e manda ai language server file fino a 2 MB (6 volte
+// tanto nel JSON nel caso peggiore), il client HTTP e i database corpi e righe grandi; il limite
+// predefinito di Express (100 KB) rifiutava già un file PHP di qualche migliaio di righe
+const JSON_LIMIT = '16mb';
+app.use(express.json({ limit: JSON_LIMIT }));
 app.use(express.static(path.join(ROOT, 'public')));
 
 // Estensioni: API su /api/ext/<code>, file frontend dichiarati su /ext/<code>

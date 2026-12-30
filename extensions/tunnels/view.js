@@ -3,8 +3,6 @@
 // pill nell'header, notifiche desktop e log nel cassetto di output.
 // Montato all'avvio (preload) perché pill e notifiche servono anche a tab chiuso.
 
-const POLL_MS = 5000;
-const LOG_POLL_MS = 2000;
 const SERVICE_TYPES = ['MySQL', 'MongoDB', 'PostgreSQL', 'SQL Server', 'HTTP', 'HTTPS', 'FTP', 'LDAP', 'Elastic', 'Redis', 'TCP'];
 
 export default {
@@ -27,7 +25,7 @@ export default {
     let settingsGroup = null;
     let prevTunnels = null;        // per le notifiche (null = primo giro)
     const customPorts = new Map(); // porta digitata nelle card, conservata tra un refresh e l'altro
-    let logTunnelId = null, logTimer = null;
+    let logTunnelId = null, logPaused = false;
 
     const tunnelsOf = g => state.tunnels.filter(tn => g.servers.some(s => s.key === tn.serverKey));
 
@@ -356,15 +354,17 @@ export default {
     }
 
     // ---- log del tunnel nel cassetto di output ----
-    function stopLogs() { clearInterval(logTimer); logTimer = null; logTunnelId = null; }
-    // sezione nascosta: il polling dei log si ferma ma il tunnel seguito resta, e riparte in show
-    function pauseLogs() { clearInterval(logTimer); logTimer = null; }
+    // righe nuove: evento "logs" { id } del backend (niente polling)
+    function stopLogs() { logPaused = false; logTunnelId = null; }
+    // sezione nascosta: i log non si rileggono ma il tunnel seguito resta, e si riprende in show
+    function pauseLogs() { logPaused = true; }
     function resumeLogs() {
-      if (!logTunnelId || logTimer) return;
+      logPaused = false;
+      if (!logTunnelId) return;
       if (!state.tunnels.some(tn => tn.id === logTunnelId)) { logTunnelId = null; return; }
       pollLogs();
-      logTimer = setInterval(pollLogs, LOG_POLL_MS);
     }
+    ctx.events.on('logs', (data, { resync }) => { if (logTunnelId && !logPaused && (resync || data?.id === logTunnelId)) pollLogs(); });
 
     async function pollLogs() {
       if (!logTunnelId) return;
@@ -404,9 +404,8 @@ export default {
       logs(id, label) {
         logTunnelId = id;
         output.open(t('logs.title', { name: label }));
+        logPaused = false;
         pollLogs();
-        clearInterval(logTimer);
-        logTimer = setInterval(pollLogs, LOG_POLL_MS);
       },
 
       // configurazione
@@ -509,7 +508,7 @@ export default {
     ctx.expose(actions);
     system = await ctx.core.get('/system').catch(() => system);
     await load();
-    setInterval(load, POLL_MS);
+    ctx.events.on('tunnels', () => load()); // al posto del polling: avviso del backend
 
     this.render = render;
     this.newServer = prefill => { mode = 'settings'; render(); actions.addServer(settingsGroup && settingsGroup !== ORPHANS ? settingsGroup : '', prefill); };
